@@ -19,6 +19,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
   const prevPersonal = process.env.LOCAL_PERSONAL_SPACES_ENABLED;
   const prevTemplates = process.env.LOCAL_TEMPLATES_ENABLED;
   const prevSharing = process.env.LOCAL_SHARING_CONTROLS_ENABLED;
+  const prevPagePermissions = process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
+  const prevAttachmentIndexing = process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
+  const prevPdfImport = process.env.LOCAL_PDF_IMPORT_ENABLED;
+  const prevDocxImport = process.env.LOCAL_DOCX_IMPORT_ENABLED;
 
   afterEach(() => {
     if (prevBases === undefined) delete process.env.LOCAL_BASES_ENABLED;
@@ -51,6 +55,22 @@ describe('LocalBasesEntitlementInterceptor', () => {
     if (prevSharing === undefined)
       delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
     else process.env.LOCAL_SHARING_CONTROLS_ENABLED = prevSharing;
+
+    if (prevPagePermissions === undefined)
+      delete process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
+    else process.env.LOCAL_PAGE_PERMISSIONS_ENABLED = prevPagePermissions;
+
+    if (prevAttachmentIndexing === undefined)
+      delete process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
+    else process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED = prevAttachmentIndexing;
+
+    if (prevPdfImport === undefined)
+      delete process.env.LOCAL_PDF_IMPORT_ENABLED;
+    else process.env.LOCAL_PDF_IMPORT_ENABLED = prevPdfImport;
+
+    if (prevDocxImport === undefined)
+      delete process.env.LOCAL_DOCX_IMPORT_ENABLED;
+    else process.env.LOCAL_DOCX_IMPORT_ENABLED = prevDocxImport;
   });
 
   it('adds bases feature for non-cloud entitlements when LOCAL_BASES_ENABLED=true', async () => {
@@ -63,6 +83,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
     delete process.env.LOCAL_PERSONAL_SPACES_ENABLED;
     delete process.env.LOCAL_TEMPLATES_ENABLED;
     delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
+    delete process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
+    delete process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
+    delete process.env.LOCAL_PDF_IMPORT_ENABLED;
+    delete process.env.LOCAL_DOCX_IMPORT_ENABLED;
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -83,6 +107,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
     process.env.LOCAL_PERSONAL_SPACES_ENABLED = 'true';
     process.env.LOCAL_TEMPLATES_ENABLED = 'true';
     process.env.LOCAL_SHARING_CONTROLS_ENABLED = 'true';
+    process.env.LOCAL_PAGE_PERMISSIONS_ENABLED = 'true';
+    process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED = 'true';
+    process.env.LOCAL_PDF_IMPORT_ENABLED = 'true';
+    process.env.LOCAL_DOCX_IMPORT_ENABLED = 'true';
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -108,6 +136,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
         'spaces:personal',
         'templates',
         'sharing:controls',
+        'page:permissions',
+        'attachment:indexing',
+        'import:pdf',
+        'import:docx',
       ],
     });
   });

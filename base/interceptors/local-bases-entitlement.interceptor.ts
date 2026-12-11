@@ -39,6 +39,18 @@ function getEnabledLocalFeatures(): LocalFeature[] {
   if (process.env.LOCAL_SHARING_CONTROLS_ENABLED === 'true') {
     enabled.push(Feature.SHARING_CONTROLS);
   }
+  if (process.env.LOCAL_PAGE_PERMISSIONS_ENABLED === 'true') {
+    enabled.push(Feature.PAGE_PERMISSIONS);
+  }
+  if (process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED === 'true') {
+    enabled.push(Feature.ATTACHMENT_INDEXING);
+  }
+  if (process.env.LOCAL_PDF_IMPORT_ENABLED === 'true') {
+    enabled.push(Feature.PDF_IMPORT);
+  }
+  if (process.env.LOCAL_DOCX_IMPORT_ENABLED === 'true') {
+    enabled.push(Feature.DOCX_IMPORT);
+  }
   return enabled;
 }
 
