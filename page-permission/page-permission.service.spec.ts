@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   ValidationPipe,
 } from '@nestjs/common';
 import {
@@ -14,20 +13,6 @@ import { PagePermissionController } from './page-permission.controller';
 import { PagePermissionService } from './page-permission.service';
 
 describe('PagePermissionController & PagePermissionService', () => {
-  const prevFlag = process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_PAGE_PERMISSIONS_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    if (prevFlag === undefined) {
-      delete process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
-    } else {
-      process.env.LOCAL_PAGE_PERMISSIONS_ENABLED = prevFlag;
-    }
-  });
-
   it('prevents removing or demoting the last writer on a restricted page', async () => {
     const dbMock: any = {
       selectFrom: jest.fn(() => ({
@@ -181,23 +166,6 @@ describe('PagePermissionController & PagePermissionService', () => {
         canManage: false,
       },
     });
-  });
-
-  it('rejects callers when feature flag is off and license lacks page:permissions', async () => {
-    delete process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
-    const service = new PagePermissionService(
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      { hasFeature: jest.fn(() => false) } as any,
-      {} as any,
-    );
-
-    await expect(
-      service.restrictPage('p1', { id: 'u1' } as any, { id: 'w1' } as any),
-    ).rejects.toThrow(ForbiddenException);
   });
 
   describe('PagePermissionController HTTP validation', () => {

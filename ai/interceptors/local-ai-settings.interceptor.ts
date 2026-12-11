@@ -35,11 +35,7 @@ export class LocalAiSettingsInterceptor implements NestInterceptor {
     const className = context.getClass()?.name;
     const handlerName = context.getHandler()?.name;
 
-    if (
-      className === 'SpaceController' &&
-      handlerName === 'updateSpace' &&
-      process.env.LOCAL_SHARING_CONTROLS_ENABLED === 'true'
-    ) {
+    if (className === 'SpaceController' && handlerName === 'updateSpace') {
       return this.interceptSpaceUpdate(context, next);
     }
 
@@ -47,23 +43,11 @@ export class LocalAiSettingsInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const aiEnabled = process.env.LOCAL_AI_ENABLED === 'true';
-    const mcpEnabled = process.env.LOCAL_MCP_ENABLED === 'true';
-    const personalSpacesEnabled =
-      process.env.LOCAL_PERSONAL_SPACES_ENABLED === 'true';
-    const templatesEnabled = process.env.LOCAL_TEMPLATES_ENABLED === 'true';
-    const sharingControlsEnabled =
-      process.env.LOCAL_SHARING_CONTROLS_ENABLED === 'true';
-
-    if (
-      !aiEnabled &&
-      !mcpEnabled &&
-      !personalSpacesEnabled &&
-      !templatesEnabled &&
-      !sharingControlsEnabled
-    ) {
-      return next.handle();
-    }
+    const aiEnabled = true;
+    const mcpEnabled = true;
+    const personalSpacesEnabled = true;
+    const templatesEnabled = true;
+    const sharingControlsEnabled = true;
 
     const req = context.switchToHttp().getRequest();
     const body = req?.body;

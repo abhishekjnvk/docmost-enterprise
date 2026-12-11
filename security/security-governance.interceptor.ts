@@ -67,20 +67,10 @@ export class SecurityGovernanceInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const scimEnabled = process.env.LOCAL_SCIM_ENABLED === 'true';
-    const exportControlsEnabled =
-      process.env.LOCAL_EXPORT_CONTROLS_ENABLED === 'true';
-    const securitySettingsEnabled =
-      process.env.LOCAL_SECURITY_SETTINGS_ENABLED === 'true';
-    const retentionEnabled = process.env.LOCAL_RETENTION_ENABLED === 'true';
-
-    const handleScim = scimEnabled && body.isScimEnabled !== undefined;
-    const handleExport =
-      exportControlsEnabled && body.disableExport !== undefined;
-    const handleApiRestrict =
-      securitySettingsEnabled && body.restrictApiToAdmins !== undefined;
-    const handleRetention =
-      retentionEnabled && body.trashRetentionDays !== undefined;
+    const handleScim = body.isScimEnabled !== undefined;
+    const handleExport = body.disableExport !== undefined;
+    const handleApiRestrict = body.restrictApiToAdmins !== undefined;
+    const handleRetention = body.trashRetentionDays !== undefined;
 
     if (!handleScim && !handleExport && !handleApiRestrict && !handleRetention) {
       return next.handle();
@@ -214,12 +204,8 @@ export class SecurityGovernanceInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const handleExport =
-      process.env.LOCAL_EXPORT_CONTROLS_ENABLED === 'true' &&
-      body.disableExport !== undefined;
-    const handleViewerComments =
-      process.env.LOCAL_VIEWER_COMMENTS_ENABLED === 'true' &&
-      body.allowViewerComments !== undefined;
+    const handleExport = body.disableExport !== undefined;
+    const handleViewerComments = body.allowViewerComments !== undefined;
 
     if (!handleExport && !handleViewerComments) {
       return next.handle();

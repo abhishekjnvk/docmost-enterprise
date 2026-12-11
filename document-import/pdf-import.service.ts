@@ -22,21 +22,8 @@ export class PdfImportService {
     private readonly licenseCheckService: LicenseCheckService,
   ) {}
 
-  private async ensureEnabled(workspaceId: string): Promise<void> {
-    if (process.env.LOCAL_PDF_IMPORT_ENABLED === 'true') {
-      return;
-    }
-    const workspace = await this.workspaceRepo.findById(workspaceId);
-    if (
-      !workspace ||
-      !this.licenseCheckService.hasFeature(
-        workspace.licenseKey,
-        Feature.PDF_IMPORT,
-        workspace.plan,
-      )
-    ) {
-      throw new ForbiddenException('This feature requires a valid license');
-    }
+  private async ensureEnabled(_workspaceId: string): Promise<void> {
+    return;
   }
 
   async convertPdfToHtml(

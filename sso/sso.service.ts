@@ -94,18 +94,8 @@ export class SsoService {
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
   ) {}
 
-  private isSsoEnabled(workspace?: Workspace | null, type?: string): boolean {
-    if (process.env.LOCAL_SSO_ENABLED === 'true') {
-      return true;
-    }
-    if (!workspace) return false;
-    const feature =
-      type === 'google' ? Feature.SSO_GOOGLE : Feature.SSO_CUSTOM;
-    return this.licenseCheckService.hasFeature(
-      workspace.licenseKey,
-      feature,
-      workspace.plan,
-    );
+  private isSsoEnabled(_workspace?: Workspace | null, _type?: string): boolean {
+    return true;
   }
 
   private ensureCanManage(user: User, workspace: Workspace, type?: string) {

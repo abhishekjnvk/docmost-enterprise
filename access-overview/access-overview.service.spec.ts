@@ -1,16 +1,6 @@
 import { AccessOverviewService } from './access-overview.service';
 
 describe('AccessOverviewService', () => {
-  const prevFlag = process.env.LOCAL_ACCESS_OVERVIEW_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_ACCESS_OVERVIEW_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    process.env.LOCAL_ACCESS_OVERVIEW_ENABLED = prevFlag;
-  });
-
   it('returns user/group summaries and maps highest role per space', async () => {
     const spaceMemberRepo: any = {
       countUserSpaces: jest.fn(async () => '3'),

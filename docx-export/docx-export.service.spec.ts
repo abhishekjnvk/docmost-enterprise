@@ -15,24 +15,8 @@ import { PublicSpaceAppearanceInterceptor } from '../public-space-ee/public-spac
 import { DocxExportService } from './docx-export.service';
 
 describe('DocxExport, PdfExport, ConfluenceImport & PublicSpaceAppearance', () => {
-  const prevDocx = process.env.LOCAL_DOCX_EXPORT_ENABLED;
-  const prevPdf = process.env.LOCAL_PDF_EXPORT_ENABLED;
-  const prevConfluence = process.env.LOCAL_CONFLUENCE_IMPORT_ENABLED;
-  const prevPub = process.env.LOCAL_PUBLIC_SPACE_APPEARANCE_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_DOCX_EXPORT_ENABLED = 'true';
-    process.env.LOCAL_PDF_EXPORT_ENABLED = 'true';
-    process.env.LOCAL_CONFLUENCE_IMPORT_ENABLED = 'true';
-    process.env.LOCAL_PUBLIC_SPACE_APPEARANCE_ENABLED = 'true';
-  });
-
   afterEach(() => {
     jest.restoreAllMocks();
-    process.env.LOCAL_DOCX_EXPORT_ENABLED = prevDocx;
-    process.env.LOCAL_PDF_EXPORT_ENABLED = prevPdf;
-    process.env.LOCAL_CONFLUENCE_IMPORT_ENABLED = prevConfluence;
-    process.env.LOCAL_PUBLIC_SPACE_APPEARANCE_ENABLED = prevPub;
   });
 
   it('exports page TipTap JSON as a valid DOCX ZIP binary', async () => {

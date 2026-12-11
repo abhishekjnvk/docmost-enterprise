@@ -66,19 +66,8 @@ export class PagePermissionService {
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) {}
 
-  private ensureEnabled(workspace: Workspace): void {
-    if (process.env.LOCAL_PAGE_PERMISSIONS_ENABLED === 'true') {
-      return;
-    }
-    if (
-      !this.licenseCheckService.hasFeature(
-        workspace.licenseKey,
-        Feature.PAGE_PERMISSIONS,
-        workspace.plan,
-      )
-    ) {
-      throw new ForbiddenException('This feature requires a valid license');
-    }
+  private ensureEnabled(_workspace: Workspace): void {
+    return;
   }
 
   private async findPageInWorkspace(

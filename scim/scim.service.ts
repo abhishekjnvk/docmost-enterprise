@@ -68,16 +68,8 @@ export class ScimService {
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
   ) {}
 
-  private isEnabled(workspace?: Workspace | null): boolean {
-    if (process.env.LOCAL_SCIM_ENABLED === 'true') {
-      return true;
-    }
-    if (!workspace) return false;
-    return this.licenseCheckService.hasFeature(
-      workspace.licenseKey,
-      Feature.SCIM,
-      workspace.plan,
-    );
+  private isEnabled(_workspace?: Workspace | null): boolean {
+    return true;
   }
 
   private ensureCanManageTokens(user: User, workspace: Workspace): void {

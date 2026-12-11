@@ -5,16 +5,6 @@ import { OAuthService } from './oauth.service';
 import { OAuthStrategyService } from './services/oauth-strategy.service';
 
 describe('OAuthService & OAuthStrategyService', () => {
-  const prevFlag = process.env.LOCAL_OAUTH_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_OAUTH_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    process.env.LOCAL_OAUTH_ENABLED = prevFlag;
-  });
-
   it('registers dynamic OAuth client, validates PKCE code_challenge S256, and rotates tokens cleanly', async () => {
     const clientId = '01950000-0000-7000-8000-000000000101';
     const grantId = '01950000-0000-7000-8000-000000000201';

@@ -44,17 +44,6 @@ export class AccessOverviewService {
   ) {}
 
   private ensureAuthorized(user: User, workspace: Workspace): void {
-    const enabled =
-      process.env.LOCAL_ACCESS_OVERVIEW_ENABLED === 'true' ||
-      this.licenseCheckService.hasFeature(
-        workspace.licenseKey,
-        Feature.ACCESS_OVERVIEW,
-        workspace.plan,
-      );
-    if (!enabled) {
-      throw new ForbiddenException('This feature requires a valid license');
-    }
-
     const ability = this.workspaceAbility.createForUser(user, workspace);
     if (
       ability.cannot(WorkspaceCaslAction.Manage, WorkspaceCaslSubject.Settings)

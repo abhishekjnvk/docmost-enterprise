@@ -64,16 +64,8 @@ export class AuditService implements IAuditService {
     @InjectQueue(QueueName.AUDIT_QUEUE) private readonly auditQueue: Queue,
   ) {}
 
-  private isEnabled(workspace?: Workspace | null): boolean {
-    if (process.env.LOCAL_AUDIT_LOGS_ENABLED === 'true') {
-      return true;
-    }
-    if (!workspace) return false;
-    return this.licenseCheckService.hasFeature(
-      workspace.licenseKey,
-      Feature.AUDIT_LOGS,
-      workspace.plan,
-    );
+  private isEnabled(_workspace?: Workspace | null): boolean {
+    return true;
   }
 
   private ensureCanManageAudit(user: User, workspace: Workspace): void {

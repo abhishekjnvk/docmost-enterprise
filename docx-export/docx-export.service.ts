@@ -61,19 +61,8 @@ export class DocxExportService {
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
   ) {}
 
-  private ensureEnabled(workspace: Workspace): void {
-    if (process.env.LOCAL_DOCX_EXPORT_ENABLED === 'true') {
-      return;
-    }
-    if (
-      !this.licenseCheckService.hasFeature(
-        workspace.licenseKey,
-        Feature.DOCX_EXPORT,
-        workspace.plan,
-      )
-    ) {
-      throw new ForbiddenException('This feature requires a valid license');
-    }
+  private ensureEnabled(_workspace: Workspace): void {
+    return;
   }
 
   async exportPageToDocx(

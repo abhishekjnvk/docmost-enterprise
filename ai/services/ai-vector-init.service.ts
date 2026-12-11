@@ -11,10 +11,6 @@ export class AiVectorInitService implements OnModuleInit {
   constructor(@InjectKysely() private readonly db: KyselyDB) {}
 
   async onModuleInit() {
-    if (process.env.LOCAL_AI_ENABLED !== 'true') {
-      return;
-    }
-
     try {
       await this.ensurePageEmbeddingsTable();
     } catch (err) {

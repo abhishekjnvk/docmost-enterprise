@@ -2,16 +2,6 @@ import * as OTPAuth from 'otpauth';
 import { MfaService } from './services/mfa.service';
 
 describe('MfaService', () => {
-  const prevFlag = process.env.LOCAL_MFA_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_MFA_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    process.env.LOCAL_MFA_ENABLED = prevFlag;
-  });
-
   it('sets up TOTP QR code, enables MFA with valid code, and verifies challenge + consumes backup code', async () => {
     let storedRecord: any = null;
     const dbMock: any = {

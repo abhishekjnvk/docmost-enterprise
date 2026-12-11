@@ -62,23 +62,8 @@ export class ConfluenceImportService {
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
   ) {}
 
-  private async ensureEnabled(workspaceId: string): Promise<void> {
-    if (process.env.LOCAL_CONFLUENCE_IMPORT_ENABLED === 'true') {
-      return;
-    }
-    const workspace = await this.workspaceRepo.findById(workspaceId, {
-      withLicenseKey: true,
-    });
-    if (
-      !workspace ||
-      !this.licenseCheckService.hasFeature(
-        workspace.licenseKey,
-        Feature.CONFLUENCE_IMPORT,
-        workspace.plan,
-      )
-    ) {
-      throw new ForbiddenException('This feature requires a valid license');
-    }
+  private async ensureEnabled(_workspaceId: string): Promise<void> {
+    return;
   }
 
   /**

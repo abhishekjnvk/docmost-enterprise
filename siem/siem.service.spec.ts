@@ -3,16 +3,6 @@ import { buildSiemRequest } from './siem-delivery.helper';
 import { SIEM_MAX_DESTINATIONS_PER_WORKSPACE, SiemService } from './siem.service';
 
 describe('SiemService & buildSiemRequest', () => {
-  const prevSiem = process.env.LOCAL_SIEM_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_SIEM_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    process.env.LOCAL_SIEM_ENABLED = prevSiem;
-  });
-
   it('builds Splunk HEC, Datadog, and HTTP NDJSON payloads cleanly', () => {
     const splunk = buildSiemRequest(
       'splunk_hec',

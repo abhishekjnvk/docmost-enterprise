@@ -66,16 +66,8 @@ export class AttachmentEeService {
     @InjectQueue(QueueName.SEARCH_QUEUE) private readonly searchQueue: Queue,
   ) {}
 
-  private isFeatureEnabledForWorkspace(workspace?: Workspace | null): boolean {
-    if (process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED === 'true') {
-      return true;
-    }
-    if (!workspace) return false;
-    return this.licenseCheckService.hasFeature(
-      workspace.licenseKey,
-      Feature.ATTACHMENT_INDEXING,
-      workspace.plan,
-    );
+  private isFeatureEnabledForWorkspace(_workspace?: Workspace | null): boolean {
+    return true;
   }
 
   ensureSearchEnabled(workspace: Workspace): void {

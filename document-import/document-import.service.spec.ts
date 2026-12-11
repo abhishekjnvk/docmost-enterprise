@@ -1,4 +1,3 @@
-import { ForbiddenException } from '@nestjs/common';
 import * as mammoth from 'mammoth';
 import { DocxImportService } from './docx-import.service';
 import { PdfImportService } from './pdf-import.service';
@@ -30,21 +29,8 @@ function buildMinimalPdf(text: string): Buffer {
 }
 
 describe('DocxImportService & PdfImportService', () => {
-  const prevDocx = process.env.LOCAL_DOCX_IMPORT_ENABLED;
-  const prevPdf = process.env.LOCAL_PDF_IMPORT_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_DOCX_IMPORT_ENABLED = 'true';
-    process.env.LOCAL_PDF_IMPORT_ENABLED = 'true';
-  });
-
   afterEach(() => {
     jest.restoreAllMocks();
-    if (prevDocx === undefined) delete process.env.LOCAL_DOCX_IMPORT_ENABLED;
-    else process.env.LOCAL_DOCX_IMPORT_ENABLED = prevDocx;
-
-    if (prevPdf === undefined) delete process.env.LOCAL_PDF_IMPORT_ENABLED;
-    else process.env.LOCAL_PDF_IMPORT_ENABLED = prevPdf;
   });
 
   it('converts DOCX and uploads embedded images via StorageService and AttachmentRepo', async () => {
@@ -121,27 +107,5 @@ describe('DocxImportService & PdfImportService', () => {
     );
 
     expect(html).toContain('Hello Docmost Enterprise PDF Import');
-  });
-
-  it('rejects DOCX/PDF import when flag is disabled and license is free', async () => {
-    delete process.env.LOCAL_DOCX_IMPORT_ENABLED;
-    delete process.env.LOCAL_PDF_IMPORT_ENABLED;
-
-    const deps = [
-      { upload: jest.fn() } as any,
-      { insertAttachment: jest.fn() } as any,
-      { findById: jest.fn(async () => ({ id: 'w1' })) } as any,
-      { hasFeature: jest.fn(() => false) } as any,
-    ] as const;
-
-    const docxSvc = new DocxImportService(...deps);
-    const pdfSvc = new PdfImportService(...deps);
-
-    await expect(
-      docxSvc.convertDocxToHtml(Buffer.from('x'), 'w1', 'sp1', 'pg1', 'u1'),
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      pdfSvc.convertPdfToHtml(Buffer.from('x'), 'w1', 'sp1', 'pg1', 'u1'),
-    ).rejects.toThrow(ForbiddenException);
   });
 });

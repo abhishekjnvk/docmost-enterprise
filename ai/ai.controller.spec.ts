@@ -21,31 +21,7 @@ import { AiService } from './services/ai.service';
 
 describe('AI Module & LocalAiSettingsInterceptor', () => {
   describe('LocalAiSettingsInterceptor', () => {
-    const prevAi = process.env.LOCAL_AI_ENABLED;
-    const prevMcp = process.env.LOCAL_MCP_ENABLED;
-    const prevPersonal = process.env.LOCAL_PERSONAL_SPACES_ENABLED;
-    const prevTemplates = process.env.LOCAL_TEMPLATES_ENABLED;
-    const prevSharing = process.env.LOCAL_SHARING_CONTROLS_ENABLED;
-
-    afterEach(() => {
-      if (prevAi === undefined) delete process.env.LOCAL_AI_ENABLED;
-      else process.env.LOCAL_AI_ENABLED = prevAi;
-      if (prevMcp === undefined) delete process.env.LOCAL_MCP_ENABLED;
-      else process.env.LOCAL_MCP_ENABLED = prevMcp;
-      if (prevPersonal === undefined) delete process.env.LOCAL_PERSONAL_SPACES_ENABLED;
-      else process.env.LOCAL_PERSONAL_SPACES_ENABLED = prevPersonal;
-      if (prevTemplates === undefined) delete process.env.LOCAL_TEMPLATES_ENABLED;
-      else process.env.LOCAL_TEMPLATES_ENABLED = prevTemplates;
-      if (prevSharing === undefined) delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
-      else process.env.LOCAL_SHARING_CONTROLS_ENABLED = prevSharing;
-    });
-
     it('persists AI/MCP/personal/template/sharing workspace settings and strips keys', async () => {
-      process.env.LOCAL_AI_ENABLED = 'true';
-      process.env.LOCAL_MCP_ENABLED = 'true';
-      process.env.LOCAL_PERSONAL_SPACES_ENABLED = 'true';
-      process.env.LOCAL_TEMPLATES_ENABLED = 'true';
-      process.env.LOCAL_SHARING_CONTROLS_ENABLED = 'true';
 
       const workspaceRepo = {
         updateAiSettings: jest.fn(async () => ({})),
@@ -108,7 +84,6 @@ describe('AI Module & LocalAiSettingsInterceptor', () => {
     });
 
     it('persists space-level disablePublicSharing on SpaceController.updateSpace', async () => {
-      process.env.LOCAL_SHARING_CONTROLS_ENABLED = 'true';
       const spaceRepo = { updateSharingSettings: jest.fn(async () => ({})) };
       const shareRepo = { deleteBySpaceId: jest.fn(async () => undefined) };
       const interceptor = new LocalAiSettingsInterceptor(
@@ -138,7 +113,6 @@ describe('AI Module & LocalAiSettingsInterceptor', () => {
     });
 
     it('throws BadRequestException for non-boolean settings', () => {
-      process.env.LOCAL_AI_ENABLED = 'true';
       const interceptor = new LocalAiSettingsInterceptor(
         { updateAiSettings: jest.fn() } as any,
         {} as any,

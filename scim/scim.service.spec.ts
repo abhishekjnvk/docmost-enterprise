@@ -2,16 +2,6 @@ import { UnauthorizedException } from '@nestjs/common';
 import { SCIM_USER_SCHEMA, ScimService } from './scim.service';
 
 describe('ScimService', () => {
-  const prevFlag = process.env.LOCAL_SCIM_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_SCIM_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    process.env.LOCAL_SCIM_ENABLED = prevFlag;
-  });
-
   it('creates SCIM tokens (showing plaintext once) and authenticates SCIM bearer requests', async () => {
     let savedHash = '';
     const dbMock: any = {

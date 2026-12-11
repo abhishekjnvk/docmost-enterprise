@@ -72,20 +72,8 @@ export class OAuthService {
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
   ) {}
 
-  private ensureEnabled(workspace?: Workspace | null): void {
-    const enabled =
-      process.env.LOCAL_OAUTH_ENABLED === 'true' ||
-      Boolean(
-        workspace &&
-          this.licenseCheckService.hasFeature(
-            workspace.licenseKey,
-            Feature.OAUTH,
-            workspace.plan,
-          ),
-      );
-    if (!enabled) {
-      throw new ForbiddenException('This feature requires a valid license');
-    }
+  private ensureEnabled(_workspace?: Workspace | null): void {
+    return;
   }
 
   getAuthorizationServerMetadata(workspace: Workspace) {

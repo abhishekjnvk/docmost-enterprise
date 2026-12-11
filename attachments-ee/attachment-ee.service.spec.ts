@@ -1,22 +1,7 @@
-import { ForbiddenException } from '@nestjs/common';
 import { QueueJob } from '../../integrations/queue/constants';
 import { AttachmentEeService } from './attachment-ee.service';
 
 describe('AttachmentEeService', () => {
-  const prevFlag = process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    if (prevFlag === undefined) {
-      delete process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
-    } else {
-      process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED = prevFlag;
-    }
-  });
-
   it('extracts text from plain text and HTML buffers and indexes attachment tsv', async () => {
     const updateChain = {
       set: jest.fn().mockReturnThis(),
@@ -76,31 +61,5 @@ describe('AttachmentEeService', () => {
       'text/html',
     );
     expect(strippedHtml).toBe('Title Content inside html');
-  });
-
-  it('guards /search-attachments when entitlement flag and license are missing', async () => {
-    delete process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
-
-    const service = new AttachmentEeService(
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
-      { hasFeature: jest.fn(() => false) } as any,
-      {} as any,
-      {} as any,
-    );
-
-    await expect(
-      service.searchAttachments(
-        { query: 'roadmap' } as any,
-        { id: 'u1' } as any,
-        { id: 'w1' } as any,
-      ),
-    ).rejects.toThrow(ForbiddenException);
   });
 });

@@ -18,16 +18,8 @@ export class OAuthStrategyService {
     private readonly licenseCheckService: LicenseCheckService,
   ) {}
 
-  private isEnabled(workspace?: Workspace | null): boolean {
-    if (process.env.LOCAL_OAUTH_ENABLED === 'true') {
-      return true;
-    }
-    if (!workspace) return false;
-    return this.licenseCheckService.hasFeature(
-      workspace.licenseKey,
-      Feature.OAUTH,
-      workspace.plan,
-    );
+  private isEnabled(_workspace?: Workspace | null): boolean {
+    return true;
   }
 
   /**

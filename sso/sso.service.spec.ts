@@ -1,16 +1,6 @@
 import { SsoService } from './sso.service';
 
 describe('SsoService', () => {
-  const prevFlag = process.env.LOCAL_SSO_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_SSO_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    process.env.LOCAL_SSO_ENABLED = prevFlag;
-  });
-
   it('masks sensitive provider secrets on responses and enforces email domain + allowSignup rules', async () => {
     const dbMock: any = {
       selectFrom: jest.fn(() => ({

@@ -6,31 +6,6 @@ import { SecurityGovernanceInterceptor } from '../security/security-governance.i
 import { AuditService } from './audit.service';
 
 describe('AuditService & SecurityGovernanceInterceptor', () => {
-  const prevAudit = process.env.LOCAL_AUDIT_LOGS_ENABLED;
-  const prevScim = process.env.LOCAL_SCIM_ENABLED;
-  const prevExport = process.env.LOCAL_EXPORT_CONTROLS_ENABLED;
-  const prevRetention = process.env.LOCAL_RETENTION_ENABLED;
-  const prevSecurity = process.env.LOCAL_SECURITY_SETTINGS_ENABLED;
-  const prevComments = process.env.LOCAL_VIEWER_COMMENTS_ENABLED;
-
-  beforeEach(() => {
-    process.env.LOCAL_AUDIT_LOGS_ENABLED = 'true';
-    process.env.LOCAL_SCIM_ENABLED = 'true';
-    process.env.LOCAL_EXPORT_CONTROLS_ENABLED = 'true';
-    process.env.LOCAL_RETENTION_ENABLED = 'true';
-    process.env.LOCAL_SECURITY_SETTINGS_ENABLED = 'true';
-    process.env.LOCAL_VIEWER_COMMENTS_ENABLED = 'true';
-  });
-
-  afterEach(() => {
-    process.env.LOCAL_AUDIT_LOGS_ENABLED = prevAudit;
-    process.env.LOCAL_SCIM_ENABLED = prevScim;
-    process.env.LOCAL_EXPORT_CONTROLS_ENABLED = prevExport;
-    process.env.LOCAL_RETENTION_ENABLED = prevRetention;
-    process.env.LOCAL_SECURITY_SETTINGS_ENABLED = prevSecurity;
-    process.env.LOCAL_VIEWER_COMMENTS_ENABLED = prevComments;
-  });
-
   it('queues audit logs with CLS context and filters excluded events', async () => {
     const auditQueue: any = { add: jest.fn(async () => undefined) };
     const cls: any = {

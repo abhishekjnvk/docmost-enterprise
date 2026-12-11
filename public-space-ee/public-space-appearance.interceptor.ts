@@ -31,10 +31,7 @@ export class PublicSpaceAppearanceInterceptor implements NestInterceptor {
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-    if (
-      process.env.LOCAL_PUBLIC_SPACE_APPEARANCE_ENABLED !== 'true' ||
-      context.getClass()?.name !== 'PublicSpaceController'
-    ) {
+    if (context.getClass()?.name !== 'PublicSpaceController') {
       return next.handle();
     }
 
