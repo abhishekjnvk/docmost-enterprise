@@ -18,6 +18,7 @@ import { AuditEvent, AuditResource } from '../../../common/events/audit-events';
 import { Feature } from '../../../common/features';
 import {
   comparePasswordHash,
+  extractBearerTokenFromHeader,
   isUserDisabled,
 } from '../../../common/helpers';
 import {
@@ -33,6 +34,7 @@ import { LicenseCheckService } from '../../../integrations/environment/license-c
 import { throwIfEmailNotVerified } from '../../../core/auth/auth.util';
 import {
   JwtMfaTokenPayload,
+  JwtPayload,
   JwtType,
 } from '../../../core/auth/dto/jwt-payload';
 import { LoginDto } from '../../../core/auth/dto/login.dto';
@@ -134,6 +136,52 @@ export class MfaService {
     const authUser = (req as any).user?.user as User | undefined;
     if (authUser) {
       return { user: authUser, isTransferToken: false };
+    }
+
+    const rawAuthToken =
+      (req as any).cookies?.authToken ||
+      (req?.headers ? extractBearerTokenFromHeader(req) : undefined);
+    if (rawAuthToken) {
+      try {
+        const payload = await this.jwtService.verifyAsync<JwtPayload>(
+          rawAuthToken,
+          { secret: this.environmentService.getAppSecret() },
+        );
+        if (
+          payload?.type === JwtType.ACCESS &&
+          payload.workspaceId === workspace.id
+        ) {
+          let sessionValid = true;
+          if (payload.sessionId) {
+            const session = await this.db
+              .selectFrom('userSessions')
+              .select(['id', 'userId', 'workspaceId', 'expiresAt', 'revokedAt'])
+              .where('id', '=', payload.sessionId)
+              .executeTakeFirst();
+            if (
+              !session ||
+              session.userId !== payload.sub ||
+              session.workspaceId !== workspace.id ||
+              session.revokedAt !== null ||
+              new Date(session.expiresAt) <= new Date()
+            ) {
+              sessionValid = false;
+            }
+          }
+          if (sessionValid) {
+            const user = await this.userRepo.findById(
+              payload.sub,
+              workspace.id,
+              { includeUserMfa: true },
+            );
+            if (user && !isUserDisabled(user)) {
+              return { user, isTransferToken: false };
+            }
+          }
+        }
+      } catch {
+        // Fall through to mfaToken cookie check.
+      }
     }
 
     const rawMfaToken = (req as any).cookies?.mfaToken;
