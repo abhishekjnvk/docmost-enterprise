@@ -1,0 +1,119 @@
+import { ExecutionContext } from '@nestjs/common';
+import { of, lastValueFrom } from 'rxjs';
+import { LocalBasesEntitlementInterceptor } from './local-bases-entitlement.interceptor';
+
+function mockContext(className: string, handlerName: string): ExecutionContext {
+  return {
+    getClass: () => ({ name: className }),
+    getHandler: () => ({ name: handlerName }),
+  } as unknown as ExecutionContext;
+}
+
+describe('LocalBasesEntitlementInterceptor', () => {
+  const prevBases = process.env.LOCAL_BASES_ENABLED;
+  const prevApiKeys = process.env.LOCAL_API_KEYS_ENABLED;
+  const prevPageVerification = process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
+
+  afterEach(() => {
+    if (prevBases === undefined) delete process.env.LOCAL_BASES_ENABLED;
+    else process.env.LOCAL_BASES_ENABLED = prevBases;
+
+    if (prevApiKeys === undefined) delete process.env.LOCAL_API_KEYS_ENABLED;
+    else process.env.LOCAL_API_KEYS_ENABLED = prevApiKeys;
+
+    if (prevPageVerification === undefined)
+      delete process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
+    else process.env.LOCAL_PAGE_VERIFICATION_ENABLED = prevPageVerification;
+  });
+
+  it('adds bases feature for non-cloud entitlements when LOCAL_BASES_ENABLED=true', async () => {
+    process.env.LOCAL_BASES_ENABLED = 'true';
+    delete process.env.LOCAL_API_KEYS_ENABLED;
+    delete process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
+    const interceptor = new LocalBasesEntitlementInterceptor();
+    const res = await lastValueFrom(
+      interceptor.intercept(
+        mockContext('WorkspaceController', 'getEntitlements'),
+        { handle: () => of({ cloud: false, tier: 'free', features: [] }) },
+      ),
+    );
+    expect(res).toEqual({ cloud: false, tier: 'free', features: ['bases'] });
+  });
+
+  it('adds api:keys and page:verification without duplicates when their flags are true', async () => {
+    process.env.LOCAL_BASES_ENABLED = 'true';
+    process.env.LOCAL_API_KEYS_ENABLED = 'true';
+    process.env.LOCAL_PAGE_VERIFICATION_ENABLED = 'true';
+    const interceptor = new LocalBasesEntitlementInterceptor();
+    const res = await lastValueFrom(
+      interceptor.intercept(
+        mockContext('WorkspaceController', 'getEntitlements'),
+        {
+          handle: () =>
+            of({ cloud: false, tier: 'free', features: ['bases'] }),
+        },
+      ),
+    );
+    expect(res).toEqual({
+      cloud: false,
+      tier: 'free',
+      features: ['bases', 'api:keys', 'page:verification'],
+    });
+  });
+
+  it('adds bases feature when wrapped by TransformHttpResponseInterceptor', async () => {
+    process.env.LOCAL_BASES_ENABLED = 'true';
+    const interceptor = new LocalBasesEntitlementInterceptor();
+    const res = await lastValueFrom(
+      interceptor.intercept(
+        mockContext('WorkspaceController', 'getEntitlements'),
+        {
+          handle: () =>
+            of({
+              data: { cloud: false, tier: 'free', features: [] },
+              success: true,
+              status: 200,
+            }),
+        },
+      ),
+    );
+    expect(res).toEqual({
+      data: { cloud: false, tier: 'free', features: ['bases'] },
+      success: true,
+      status: 200,
+    });
+  });
+
+  it('leaves entitlements unchanged when LOCAL_BASES_ENABLED is not true', async () => {
+    delete process.env.LOCAL_BASES_ENABLED;
+    const interceptor = new LocalBasesEntitlementInterceptor();
+    const payload = { cloud: false, tier: 'free', features: [] };
+    const res = await lastValueFrom(
+      interceptor.intercept(
+        mockContext('WorkspaceController', 'getEntitlements'),
+        { handle: () => of(payload) },
+      ),
+    );
+    expect(res).toEqual(payload);
+  });
+
+  it('does not modify cloud entitlements or unrelated handlers', async () => {
+    process.env.LOCAL_BASES_ENABLED = 'true';
+    const interceptor = new LocalBasesEntitlementInterceptor();
+    const cloudPayload = { cloud: true, tier: 'standard', features: [] };
+    const res1 = await lastValueFrom(
+      interceptor.intercept(
+        mockContext('WorkspaceController', 'getEntitlements'),
+        { handle: () => of(cloudPayload) },
+      ),
+    );
+    const res2 = await lastValueFrom(
+      interceptor.intercept(
+        mockContext('PageController', 'getPage'),
+        { handle: () => of({ ok: true }) },
+      ),
+    );
+    expect(res1).toEqual(cloudPayload);
+    expect(res2).toEqual({ ok: true });
+  });
+});
