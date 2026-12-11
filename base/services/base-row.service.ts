@@ -7,6 +7,16 @@ import { executeWithCursorPagination } from '@docmost/db/pagination/cursor-pagin
 import { Selectable, sql } from 'kysely';
 import { generateJitteredKeyBetween } from 'fractional-indexing-jittered';
 import {
+  canMoveWaitingTasks,
+  dateKindOfProperty,
+  planDependencyShift,
+  readTimelineRangeFromValues,
+  writeTimelineRangeToCells,
+  type DependencyLink,
+  type DependencyTaskRange,
+  type TimelineRangeSource,
+} from '@docmost/base-formula';
+import {
   asJsonObject,
   FilterNode,
   RowReferences,
@@ -23,6 +33,8 @@ import {
   ListCalendarRowsDto,
   ListRowsDto,
   ReorderRowDto,
+  RescheduleRowDto,
+  UndoRescheduleDto,
   RowInfoDto,
   UpdateRowDto,
 } from '../dto/base.dto';
@@ -566,5 +578,343 @@ export class BaseRowService {
   async expandRows(dto: ExpandRowsDto, user: User) {
     await this.baseService.getAuthorizedBasePage(dto.pageId, user);
     return { items: {} };
+  }
+
+  async reschedule(dto: RescheduleRowDto, user: User) {
+    await this.baseService.getAuthorizedBasePage(dto.pageId, user, true);
+
+    const view = await this.db
+      .selectFrom('baseViews')
+      .selectAll()
+      .where('id', '=', dto.viewId)
+      .where('pageId', '=', dto.pageId)
+      .executeTakeFirst();
+
+    if (!view) {
+      throw new NotFoundException('View not found');
+    }
+
+    const properties = await this.db
+      .selectFrom('baseProperties')
+      .selectAll()
+      .where('pageId', '=', dto.pageId)
+      .where('deletedAt', 'is', null)
+      .execute();
+    const propMap = new Map(properties.map((p) => [p.id, p]));
+
+    const movedRow = await this.db
+      .selectFrom('baseRows')
+      .selectAll()
+      .where('id', '=', dto.rowId)
+      .where('pageId', '=', dto.pageId)
+      .where('deletedAt', 'is', null)
+      .executeTakeFirst();
+
+    if (!movedRow) {
+      throw new NotFoundException('Row not found');
+    }
+
+    const timelineConfig = asJsonObject(view.config).timeline as
+      | {
+          datePropertyId?: string;
+          endPropertyId?: string;
+          dependencyPropertyId?: string;
+          dependencyShift?: 'overlap' | 'keepGap' | 'none';
+        }
+      | undefined;
+
+    const currentCells = asJsonObject(movedRow.cells);
+    const patchedMovedCells: Record<string, unknown> = { ...currentCells };
+    const movedBefore: Record<string, unknown> = {};
+    const movedAfter: Record<string, unknown> = {};
+
+    for (const [k, v] of Object.entries(dto.cells ?? {})) {
+      movedBefore[k] = currentCells[k] ?? null;
+      if (v === null || v === undefined) {
+        delete patchedMovedCells[k];
+        movedAfter[k] = null;
+      } else {
+        patchedMovedCells[k] = v;
+        movedAfter[k] = v;
+      }
+    }
+
+    const now = new Date();
+    const updatedMoved = await this.db
+      .updateTable('baseRows')
+      .set({
+        cells: sql`jsonb_set_many(cells, ${toJsonb(dto.cells ?? {})})`,
+        lastUpdatedById: user.id,
+        updatedAt: now,
+      })
+      .where('id', '=', dto.rowId)
+      .where('pageId', '=', dto.pageId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    const serializedMoved = serializeRow(updatedMoved);
+    this.baseRealtime.emitToBase(dto.pageId, {
+      operation: 'base:row:updated',
+      pageId: dto.pageId,
+      rowId: dto.rowId,
+      updatedCells: dto.cells ?? {},
+      updatedAt: serializedMoved.updatedAt,
+      lastUpdatedById: user.id,
+      requestId: dto.requestId ?? null,
+    });
+
+    const resultRows: Array<{
+      rowId: string;
+      cells: Record<string, unknown>;
+      before: Record<string, unknown>;
+      after: Record<string, unknown>;
+    }> = [
+      {
+        rowId: dto.rowId,
+        cells: serializedMoved.cells,
+        before: movedBefore,
+        after: movedAfter,
+      },
+    ];
+
+    let loop = false;
+    const shiftMode =
+      timelineConfig?.dependencyShift === 'keepGap'
+        ? 'keepGap'
+        : timelineConfig?.dependencyShift === 'none'
+          ? 'none'
+          : 'overlap';
+    const startProp = timelineConfig?.datePropertyId
+      ? propMap.get(timelineConfig.datePropertyId)
+      : undefined;
+    const endProp = timelineConfig?.endPropertyId
+      ? propMap.get(timelineConfig.endPropertyId)
+      : undefined;
+    const depProp = timelineConfig?.dependencyPropertyId
+      ? propMap.get(timelineConfig.dependencyPropertyId)
+      : undefined;
+
+    if (shiftMode !== 'none' && startProp && depProp) {
+      const source: TimelineRangeSource = {
+        start: {
+          id: startProp.id,
+          type: startProp.type,
+          typeOptions: startProp.typeOptions,
+        },
+        ...(endProp
+          ? {
+              end: {
+                id: endProp.id,
+                type: endProp.type,
+                typeOptions: endProp.typeOptions,
+              },
+            }
+          : {}),
+      };
+
+      const beforeRange = readTimelineRangeFromValues(
+        currentCells[startProp.id],
+        endProp ? currentCells[endProp.id] : undefined,
+        source,
+        dto.timeZone,
+      );
+      const afterRange = readTimelineRangeFromValues(
+        patchedMovedCells[startProp.id],
+        endProp ? patchedMovedCells[endProp.id] : undefined,
+        source,
+        dto.timeZone,
+      );
+
+      const relationId = asJsonObject(depProp.typeOptions).relationId;
+      if (
+        afterRange &&
+        typeof relationId === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          relationId,
+        ) &&
+        canMoveWaitingTasks(shiftMode, beforeRange, afterRange)
+      ) {
+        const rawLinks = await this.db
+          .selectFrom('baseRowLinks')
+          .select(['sourceRowId', 'targetRowId'])
+          .where('relationId', '=', relationId)
+          .execute();
+
+        const links: DependencyLink[] = rawLinks.map((l) => ({
+          blockerId: l.targetRowId,
+          waitingId: l.sourceRowId,
+        }));
+
+        if (links.length > 0) {
+          const allRows = await this.db
+            .selectFrom('baseRows')
+            .selectAll()
+            .where('pageId', '=', dto.pageId)
+            .where('deletedAt', 'is', null)
+            .execute();
+          const rowMap = new Map(allRows.map((r) => [r.id, r]));
+
+          const ranges = new Map<string, DependencyTaskRange | null>();
+          for (const r of allRows) {
+            const c = asJsonObject(r.cells);
+            const range =
+              r.id === dto.rowId
+                ? afterRange
+                : readTimelineRangeFromValues(
+                    c[startProp.id],
+                    endProp ? c[endProp.id] : undefined,
+                    source,
+                    dto.timeZone,
+                  );
+            if (!range) {
+              ranges.set(r.id, null);
+              continue;
+            }
+            const wholeDayShift =
+              dateKindOfProperty(startProp.type, startProp.typeOptions) === 'date';
+            ranges.set(r.id, { ...range, wholeDayShift });
+          }
+
+          const plan = planDependencyShift({
+            movedId: dto.rowId,
+            before: beforeRange,
+            after: afterRange,
+            ranges,
+            links,
+            mode: shiftMode,
+          });
+          loop = plan.loop;
+
+          if (!plan.loop && plan.shifts.size > 0) {
+            for (const [targetId, shiftedRange] of plan.shifts.entries()) {
+              const targetRow = rowMap.get(targetId);
+              if (!targetRow) continue;
+              const targetCells = asJsonObject(targetRow.cells);
+              const patch = writeTimelineRangeToCells(
+                shiftedRange,
+                targetCells,
+                source,
+                dto.timeZone,
+              );
+              if (!patch || Object.keys(patch).length === 0) continue;
+
+              const targetBefore: Record<string, unknown> = {};
+              const targetAfter: Record<string, unknown> = {};
+              for (const [k, v] of Object.entries(patch)) {
+                targetBefore[k] = targetCells[k] ?? null;
+                targetAfter[k] = v ?? null;
+              }
+
+              const updatedTarget = await this.db
+                .updateTable('baseRows')
+                .set({
+                  cells: sql`jsonb_set_many(cells, ${toJsonb(patch)})`,
+                  lastUpdatedById: user.id,
+                  updatedAt: now,
+                })
+                .where('id', '=', targetId)
+                .where('pageId', '=', dto.pageId)
+                .returningAll()
+                .executeTakeFirstOrThrow();
+
+              const serializedTarget = serializeRow(updatedTarget);
+              this.baseRealtime.emitToBase(dto.pageId, {
+                operation: 'base:row:updated',
+                pageId: dto.pageId,
+                rowId: targetId,
+                updatedCells: patch,
+                updatedAt: serializedTarget.updatedAt,
+                lastUpdatedById: user.id,
+                requestId: dto.requestId ?? null,
+              });
+
+              resultRows.push({
+                rowId: targetId,
+                cells: serializedTarget.cells,
+                before: targetBefore,
+                after: targetAfter,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      rows: resultRows,
+      moved: resultRows.length - 1,
+      loop,
+      updatedAt: now.toISOString(),
+    };
+  }
+
+  async undoReschedule(dto: UndoRescheduleDto, user: User) {
+    await this.baseService.getAuthorizedBasePage(dto.pageId, user, true);
+
+    const now = new Date();
+    const restoredRows: Array<{ rowId: string; cells: Record<string, unknown> }> = [];
+    let restored = 0;
+    let skipped = 0;
+
+    for (const item of dto.rows ?? []) {
+      const current = await this.db
+        .selectFrom('baseRows')
+        .selectAll()
+        .where('id', '=', item.rowId)
+        .where('pageId', '=', dto.pageId)
+        .where('deletedAt', 'is', null)
+        .executeTakeFirst();
+
+      if (!current) {
+        skipped++;
+        continue;
+      }
+
+      const currentCells = asJsonObject(current.cells);
+      const unchanged = Object.entries(item.after ?? {}).every(
+        ([k, expected]) =>
+          JSON.stringify(currentCells[k] ?? null) ===
+          JSON.stringify(expected ?? null),
+      );
+
+      if (!unchanged) {
+        skipped++;
+        continue;
+      }
+
+      const patch = item.before ?? {};
+      const updated = await this.db
+        .updateTable('baseRows')
+        .set({
+          cells: sql`jsonb_set_many(cells, ${toJsonb(patch)})`,
+          lastUpdatedById: user.id,
+          updatedAt: now,
+        })
+        .where('id', '=', item.rowId)
+        .where('pageId', '=', dto.pageId)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+
+      const serialized = serializeRow(updated);
+      this.baseRealtime.emitToBase(dto.pageId, {
+        operation: 'base:row:updated',
+        pageId: dto.pageId,
+        rowId: item.rowId,
+        updatedCells: patch,
+        updatedAt: serialized.updatedAt,
+        lastUpdatedById: user.id,
+        requestId: dto.requestId ?? null,
+      });
+
+      restored++;
+      restoredRows.push({ rowId: item.rowId, cells: serialized.cells });
+    }
+
+    return {
+      rows: restoredRows,
+      restored,
+      skipped,
+      updatedAt: now.toISOString(),
+    };
   }
 }

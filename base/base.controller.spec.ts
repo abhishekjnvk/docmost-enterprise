@@ -24,8 +24,11 @@ describe('BaseController (ValidationPipe & Kanban routes)', () => {
   };
   const rowService = {
     list: jest.fn(async (dto) => ({ items: [], receivedFilter: dto.filter, meta: { nextCursor: null } })),
+    listCalendar: jest.fn(async (dto) => ({ items: [], meta: { total: 0, truncated: false, timeZone: dto.timeZone ?? 'UTC' } })),
     create: jest.fn(async (dto) => ({ id: '01950000-0000-7000-8000-000000000010', ...dto })),
     update: jest.fn(async (dto) => ({ id: dto.rowId, ...dto })),
+    reschedule: jest.fn(async (dto) => ({ rows: [{ rowId: dto.rowId, cells: dto.cells, before: {}, after: dto.cells }], moved: 0, loop: false, updatedAt: new Date().toISOString() })),
+    undoReschedule: jest.fn(async (dto) => ({ rows: dto.rows.map((r: any) => ({ rowId: r.rowId, cells: r.before })), restored: dto.rows.length, skipped: 0, updatedAt: new Date().toISOString() })),
   };
 
   beforeAll(async () => {
@@ -143,6 +146,76 @@ describe('BaseController (ValidationPipe & Kanban routes)', () => {
     expect(viewService.update).toHaveBeenCalledWith(
       expect.objectContaining({
         config: { hiddenChoiceIds: ['opt1'], choiceOrder: ['opt2', 'opt1'] },
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('validates and forwards /bases/rows/calendar', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/bases/rows/calendar',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        propertyId: 'prpdate00001',
+        from: '2026-11-30T00:00:00Z',
+        to: '2027-01-04T23:59:59Z',
+        timeZone: 'UTC',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(rowService.listCalendar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        propertyId: 'prpdate00001',
+        from: '2026-11-30T00:00:00Z',
+        to: '2027-01-04T23:59:59Z',
+        timeZone: 'UTC',
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('validates and forwards /bases/rows/reschedule and /bases/rows/reschedule/undo', async () => {
+    const rescheduleRes = await app.inject({
+      method: 'POST',
+      url: '/bases/rows/reschedule',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        viewId: '01950000-0000-7000-8000-000000000020',
+        rowId: '01950000-0000-7000-8000-000000000010',
+        cells: { prpdate00001: { start: '2026-12-05' } },
+        timeZone: 'UTC',
+      },
+    });
+    expect(rescheduleRes.statusCode).toBe(200);
+    expect(rowService.reschedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        viewId: '01950000-0000-7000-8000-000000000020',
+        rowId: '01950000-0000-7000-8000-000000000010',
+        timeZone: 'UTC',
+      }),
+      expect.anything(),
+    );
+
+    const undoRes = await app.inject({
+      method: 'POST',
+      url: '/bases/rows/reschedule/undo',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        viewId: '01950000-0000-7000-8000-000000000020',
+        rows: [
+          {
+            rowId: '01950000-0000-7000-8000-000000000010',
+            before: { prpdate00001: { start: '2026-12-01' } },
+            after: { prpdate00001: { start: '2026-12-05' } },
+          },
+        ],
+      },
+    });
+    expect(undoRes.statusCode).toBe(200);
+    expect(rowService.undoReschedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        viewId: '01950000-0000-7000-8000-000000000020',
       }),
       expect.anything(),
     );

@@ -9,7 +9,9 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import {
   BASE_PROPERTY_TYPES,
   BASE_TEMPLATES,
@@ -422,4 +424,53 @@ export class ExportCsvDto {
   @IsOptional()
   @IsString()
   today?: string;
+}
+
+export class RescheduleRowDto {
+  @IsUUID()
+  pageId: string;
+
+  @IsUUID()
+  viewId: string;
+
+  @IsUUID()
+  rowId: string;
+
+  @IsObject()
+  cells: Record<string, unknown>;
+
+  @IsString()
+  timeZone: string;
+
+  @IsOptional()
+  @IsString()
+  requestId?: string;
+}
+
+export class UndoRescheduleRowItemDto {
+  @IsUUID()
+  rowId: string;
+
+  @IsObject()
+  before: Record<string, unknown>;
+
+  @IsObject()
+  after: Record<string, unknown>;
+}
+
+export class UndoRescheduleDto {
+  @IsUUID()
+  pageId: string;
+
+  @IsUUID()
+  viewId: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => UndoRescheduleRowItemDto)
+  rows: UndoRescheduleRowItemDto[];
+
+  @IsOptional()
+  @IsString()
+  requestId?: string;
 }

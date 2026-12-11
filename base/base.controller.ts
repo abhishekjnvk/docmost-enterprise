@@ -32,7 +32,9 @@ import {
   ListRowsDto,
   ReorderPropertyDto,
   ReorderRowDto,
+  RescheduleRowDto,
   RowInfoDto,
+  UndoRescheduleDto,
   UpdateBaseDto,
   UpdatePropertyDto,
   UpdateRowDto,
@@ -224,6 +226,18 @@ export class BaseController {
   @Post('rows/update')
   async updateRow(@Body() dto: UpdateRowDto, @AuthUser() user: User) {
     return this.rowService.update(dto, user);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('rows/reschedule')
+  async rescheduleRow(@Body() dto: RescheduleRowDto, @AuthUser() user: User) {
+    return this.rowService.reschedule(dto, user);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('rows/reschedule/undo')
+  async undoReschedule(@Body() dto: UndoRescheduleDto, @AuthUser() user: User) {
+    return this.rowService.undoReschedule(dto, user);
   }
 
   @HttpCode(HttpStatus.OK)
