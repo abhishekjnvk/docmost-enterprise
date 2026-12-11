@@ -13,6 +13,8 @@ describe('LocalBasesEntitlementInterceptor', () => {
   const prevBases = process.env.LOCAL_BASES_ENABLED;
   const prevApiKeys = process.env.LOCAL_API_KEYS_ENABLED;
   const prevPageVerification = process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
+  const prevAi = process.env.LOCAL_AI_ENABLED;
+  const prevMcp = process.env.LOCAL_MCP_ENABLED;
 
   afterEach(() => {
     if (prevBases === undefined) delete process.env.LOCAL_BASES_ENABLED;
@@ -24,12 +26,20 @@ describe('LocalBasesEntitlementInterceptor', () => {
     if (prevPageVerification === undefined)
       delete process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
     else process.env.LOCAL_PAGE_VERIFICATION_ENABLED = prevPageVerification;
+
+    if (prevAi === undefined) delete process.env.LOCAL_AI_ENABLED;
+    else process.env.LOCAL_AI_ENABLED = prevAi;
+
+    if (prevMcp === undefined) delete process.env.LOCAL_MCP_ENABLED;
+    else process.env.LOCAL_MCP_ENABLED = prevMcp;
   });
 
   it('adds bases feature for non-cloud entitlements when LOCAL_BASES_ENABLED=true', async () => {
     process.env.LOCAL_BASES_ENABLED = 'true';
     delete process.env.LOCAL_API_KEYS_ENABLED;
     delete process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
+    delete process.env.LOCAL_AI_ENABLED;
+    delete process.env.LOCAL_MCP_ENABLED;
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -40,10 +50,12 @@ describe('LocalBasesEntitlementInterceptor', () => {
     expect(res).toEqual({ cloud: false, tier: 'free', features: ['bases'] });
   });
 
-  it('adds api:keys and page:verification without duplicates when their flags are true', async () => {
+  it('adds api:keys, page:verification, ai, ai:controls, mcp, and mcp:controls when flags are true', async () => {
     process.env.LOCAL_BASES_ENABLED = 'true';
     process.env.LOCAL_API_KEYS_ENABLED = 'true';
     process.env.LOCAL_PAGE_VERIFICATION_ENABLED = 'true';
+    process.env.LOCAL_AI_ENABLED = 'true';
+    process.env.LOCAL_MCP_ENABLED = 'true';
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -57,7 +69,15 @@ describe('LocalBasesEntitlementInterceptor', () => {
     expect(res).toEqual({
       cloud: false,
       tier: 'free',
-      features: ['bases', 'api:keys', 'page:verification'],
+      features: [
+        'bases',
+        'api:keys',
+        'page:verification',
+        'ai',
+        'ai:controls',
+        'mcp',
+        'mcp:controls',
+      ],
     });
   });
 

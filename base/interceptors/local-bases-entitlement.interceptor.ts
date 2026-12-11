@@ -21,6 +21,12 @@ function getEnabledLocalFeatures(): LocalFeature[] {
   if (process.env.LOCAL_PAGE_VERIFICATION_ENABLED === 'true') {
     enabled.push(Feature.PAGE_VERIFICATION);
   }
+  if (process.env.LOCAL_AI_ENABLED === 'true') {
+    enabled.push(Feature.AI, Feature.AI_CONTROLS);
+  }
+  if (process.env.LOCAL_MCP_ENABLED === 'true') {
+    enabled.push(Feature.MCP, Feature.MCP_CONTROLS);
+  }
   return enabled;
 }
 
