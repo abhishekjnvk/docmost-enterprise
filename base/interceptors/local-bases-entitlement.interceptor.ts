@@ -27,6 +27,18 @@ function getEnabledLocalFeatures(): LocalFeature[] {
   if (process.env.LOCAL_MCP_ENABLED === 'true') {
     enabled.push(Feature.MCP, Feature.MCP_CONTROLS);
   }
+  if (process.env.LOCAL_ANNOUNCEMENTS_ENABLED === 'true') {
+    enabled.push(Feature.ANNOUNCEMENTS);
+  }
+  if (process.env.LOCAL_PERSONAL_SPACES_ENABLED === 'true') {
+    enabled.push(Feature.PERSONAL_SPACES);
+  }
+  if (process.env.LOCAL_TEMPLATES_ENABLED === 'true') {
+    enabled.push(Feature.TEMPLATES);
+  }
+  if (process.env.LOCAL_SHARING_CONTROLS_ENABLED === 'true') {
+    enabled.push(Feature.SHARING_CONTROLS);
+  }
   return enabled;
 }
 

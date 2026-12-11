@@ -3,7 +3,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { InjectKysely } from 'nestjs-kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { sql } from 'kysely';
@@ -24,6 +27,11 @@ import {
   resolveVerificationStatus,
   VerificationStatus,
 } from '../../core/page/verification/page-verification-status.utils';
+import {
+  QueueJob,
+  QueueName,
+} from '../../integrations/queue/constants/queue.constants';
+import { WsService } from '../../ws/ws.service';
 import {
   CreateVerificationDto,
   ExpirationModeDto,
@@ -157,6 +165,10 @@ export class PageVerificationService {
     private readonly spaceMemberRepo: SpaceMemberRepo,
     private readonly pageAccessService: PageAccessService,
     private readonly spaceAbility: SpaceAbilityFactory,
+    @Optional() private readonly wsService?: WsService,
+    @Optional()
+    @InjectQueue(QueueName.NOTIFICATION_QUEUE)
+    private readonly notificationQueue?: Queue,
   ) {}
 
   async getVerificationInfo(dto: VerificationPageIdDto, user: User) {
@@ -337,6 +349,7 @@ export class PageVerificationService {
       await this.replaceVerifiers(verification.id, verifierIds, user.id, trx);
     });
 
+    await this.emitVerificationUpdated(page.spaceId, page.id);
     return this.buildVerificationInfo(page, user, canEdit);
   }
 
@@ -419,6 +432,7 @@ export class PageVerificationService {
       }
     });
 
+    await this.emitVerificationUpdated(page.spaceId, page.id);
     return this.buildVerificationInfo(page, user, canEdit);
   }
 
@@ -437,6 +451,8 @@ export class PageVerificationService {
     if (Number(result.numDeletedRows) === 0) {
       throw new NotFoundException('Page verification not found');
     }
+
+    await this.emitVerificationUpdated(page.spaceId, page.id);
   }
 
   async verifyPage(dto: VerificationPageIdDto, user: User) {
@@ -538,6 +554,15 @@ export class PageVerificationService {
       });
     }
 
+    await this.emitVerificationUpdated(page.spaceId, page.id);
+    await this.enqueueNotification(QueueJob.PAGE_VERIFIED_NOTIFICATION, {
+      pageId: page.id,
+      spaceId: page.spaceId,
+      workspaceId: page.workspaceId,
+      actorId: user.id,
+      verifierIds: verifiers.map((v) => v.id),
+    });
+
     return this.buildVerificationInfo(page, user, canEdit);
   }
 
@@ -589,6 +614,15 @@ export class PageVerificationService {
       })
       .where('id', '=', existing.id)
       .execute();
+
+    await this.emitVerificationUpdated(page.spaceId, page.id);
+    await this.enqueueNotification(QueueJob.PAGE_APPROVAL_REQUESTED_NOTIFICATION, {
+      pageId: page.id,
+      spaceId: page.spaceId,
+      workspaceId: page.workspaceId,
+      actorId: user.id,
+      verifierIds: verifiers.map((v) => v.id),
+    });
 
     return this.buildVerificationInfo(page, user, canEdit);
   }
@@ -644,6 +678,21 @@ export class PageVerificationService {
         .execute();
     });
 
+    await this.emitVerificationUpdated(page.spaceId, page.id);
+    if (existing.requestedById) {
+      await this.enqueueNotification(
+        QueueJob.PAGE_APPROVAL_REJECTED_NOTIFICATION,
+        {
+          pageId: page.id,
+          spaceId: page.spaceId,
+          workspaceId: page.workspaceId,
+          actorId: user.id,
+          requestedById: existing.requestedById,
+          comment: dto.comment?.trim() || undefined,
+        },
+      );
+    }
+
     return this.buildVerificationInfo(page, user, canEdit);
   }
 
@@ -684,6 +733,7 @@ export class PageVerificationService {
       .where('id', '=', existing.id)
       .execute();
 
+    await this.emitVerificationUpdated(page.spaceId, page.id);
     return this.buildVerificationInfo(page, user, canEdit);
   }
 
@@ -1072,5 +1122,31 @@ export class PageVerificationService {
           (isVerifier || canManage),
       },
     };
+  }
+
+  private async emitVerificationUpdated(spaceId: string, pageId: string) {
+    if (!this.wsService) return;
+    try {
+      await this.wsService.emitCommentEvent(spaceId, pageId, {
+        operation: 'verificationUpdated',
+        pageId,
+      });
+    } catch {
+      // ignore ws notification failure
+    }
+  }
+
+  private async enqueueNotification(
+    jobName: string,
+    payload: Record<string, unknown>,
+  ) {
+    if (!this.notificationQueue) return;
+    try {
+      await this.notificationQueue.add(jobName, payload, {
+        removeOnComplete: true,
+      });
+    } catch {
+      // ignore notification queue failure
+    }
   }
 }

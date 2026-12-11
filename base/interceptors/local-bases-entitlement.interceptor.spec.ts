@@ -15,6 +15,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
   const prevPageVerification = process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
   const prevAi = process.env.LOCAL_AI_ENABLED;
   const prevMcp = process.env.LOCAL_MCP_ENABLED;
+  const prevAnnouncements = process.env.LOCAL_ANNOUNCEMENTS_ENABLED;
+  const prevPersonal = process.env.LOCAL_PERSONAL_SPACES_ENABLED;
+  const prevTemplates = process.env.LOCAL_TEMPLATES_ENABLED;
+  const prevSharing = process.env.LOCAL_SHARING_CONTROLS_ENABLED;
 
   afterEach(() => {
     if (prevBases === undefined) delete process.env.LOCAL_BASES_ENABLED;
@@ -32,6 +36,21 @@ describe('LocalBasesEntitlementInterceptor', () => {
 
     if (prevMcp === undefined) delete process.env.LOCAL_MCP_ENABLED;
     else process.env.LOCAL_MCP_ENABLED = prevMcp;
+
+    if (prevAnnouncements === undefined)
+      delete process.env.LOCAL_ANNOUNCEMENTS_ENABLED;
+    else process.env.LOCAL_ANNOUNCEMENTS_ENABLED = prevAnnouncements;
+
+    if (prevPersonal === undefined)
+      delete process.env.LOCAL_PERSONAL_SPACES_ENABLED;
+    else process.env.LOCAL_PERSONAL_SPACES_ENABLED = prevPersonal;
+
+    if (prevTemplates === undefined) delete process.env.LOCAL_TEMPLATES_ENABLED;
+    else process.env.LOCAL_TEMPLATES_ENABLED = prevTemplates;
+
+    if (prevSharing === undefined)
+      delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
+    else process.env.LOCAL_SHARING_CONTROLS_ENABLED = prevSharing;
   });
 
   it('adds bases feature for non-cloud entitlements when LOCAL_BASES_ENABLED=true', async () => {
@@ -40,6 +59,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
     delete process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
     delete process.env.LOCAL_AI_ENABLED;
     delete process.env.LOCAL_MCP_ENABLED;
+    delete process.env.LOCAL_ANNOUNCEMENTS_ENABLED;
+    delete process.env.LOCAL_PERSONAL_SPACES_ENABLED;
+    delete process.env.LOCAL_TEMPLATES_ENABLED;
+    delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -50,12 +73,16 @@ describe('LocalBasesEntitlementInterceptor', () => {
     expect(res).toEqual({ cloud: false, tier: 'free', features: ['bases'] });
   });
 
-  it('adds api:keys, page:verification, ai, ai:controls, mcp, and mcp:controls when flags are true', async () => {
+  it('adds enabled local features without duplicates when flags are true', async () => {
     process.env.LOCAL_BASES_ENABLED = 'true';
     process.env.LOCAL_API_KEYS_ENABLED = 'true';
     process.env.LOCAL_PAGE_VERIFICATION_ENABLED = 'true';
     process.env.LOCAL_AI_ENABLED = 'true';
     process.env.LOCAL_MCP_ENABLED = 'true';
+    process.env.LOCAL_ANNOUNCEMENTS_ENABLED = 'true';
+    process.env.LOCAL_PERSONAL_SPACES_ENABLED = 'true';
+    process.env.LOCAL_TEMPLATES_ENABLED = 'true';
+    process.env.LOCAL_SHARING_CONTROLS_ENABLED = 'true';
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -77,6 +104,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
         'ai:controls',
         'mcp',
         'mcp:controls',
+        'announcements',
+        'spaces:personal',
+        'templates',
+        'sharing:controls',
       ],
     });
   });

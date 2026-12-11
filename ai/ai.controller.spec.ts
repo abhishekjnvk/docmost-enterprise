@@ -23,25 +23,53 @@ describe('AI Module & LocalAiSettingsInterceptor', () => {
   describe('LocalAiSettingsInterceptor', () => {
     const prevAi = process.env.LOCAL_AI_ENABLED;
     const prevMcp = process.env.LOCAL_MCP_ENABLED;
+    const prevPersonal = process.env.LOCAL_PERSONAL_SPACES_ENABLED;
+    const prevTemplates = process.env.LOCAL_TEMPLATES_ENABLED;
+    const prevSharing = process.env.LOCAL_SHARING_CONTROLS_ENABLED;
 
     afterEach(() => {
       if (prevAi === undefined) delete process.env.LOCAL_AI_ENABLED;
       else process.env.LOCAL_AI_ENABLED = prevAi;
       if (prevMcp === undefined) delete process.env.LOCAL_MCP_ENABLED;
       else process.env.LOCAL_MCP_ENABLED = prevMcp;
+      if (prevPersonal === undefined) delete process.env.LOCAL_PERSONAL_SPACES_ENABLED;
+      else process.env.LOCAL_PERSONAL_SPACES_ENABLED = prevPersonal;
+      if (prevTemplates === undefined) delete process.env.LOCAL_TEMPLATES_ENABLED;
+      else process.env.LOCAL_TEMPLATES_ENABLED = prevTemplates;
+      if (prevSharing === undefined) delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
+      else process.env.LOCAL_SHARING_CONTROLS_ENABLED = prevSharing;
     });
 
-    it('persists aiChatReadOnly, aiChatWorkspaceKnowledgeOnly, mcpEnabled, enforceMcpOauth and strips keys', async () => {
+    it('persists AI/MCP/personal/template/sharing workspace settings and strips keys', async () => {
       process.env.LOCAL_AI_ENABLED = 'true';
       process.env.LOCAL_MCP_ENABLED = 'true';
+      process.env.LOCAL_PERSONAL_SPACES_ENABLED = 'true';
+      process.env.LOCAL_TEMPLATES_ENABLED = 'true';
+      process.env.LOCAL_SHARING_CONTROLS_ENABLED = 'true';
 
-      const workspaceRepo = { updateAiSettings: jest.fn(async () => ({})) };
+      const workspaceRepo = {
+        updateAiSettings: jest.fn(async () => ({})),
+        updateSpaceSettings: jest.fn(async () => ({})),
+        updateTemplateSettings: jest.fn(async () => ({})),
+        updateSharingSettings: jest.fn(async () => ({})),
+      };
+      const spaceRepo = { updateSharingSettings: jest.fn(async () => ({})) };
+      const shareRepo = {
+        deleteByWorkspaceId: jest.fn(async () => undefined),
+        deleteBySpaceId: jest.fn(async () => undefined),
+      };
       const workspaceAbility = {
         createForUser: jest.fn(() => ({ cannot: () => false })),
       };
+      const spaceAbility = {
+        createForUser: jest.fn(async () => ({ cannot: () => false })),
+      };
       const interceptor = new LocalAiSettingsInterceptor(
         workspaceRepo as any,
+        spaceRepo as any,
+        shareRepo as any,
         workspaceAbility as any,
+        spaceAbility as any,
       );
 
       const req = {
@@ -51,6 +79,9 @@ describe('AI Module & LocalAiSettingsInterceptor', () => {
           aiChatWorkspaceKnowledgeOnly: true,
           mcpEnabled: true,
           enforceMcpOauth: true,
+          allowPersonalSpaces: true,
+          allowMemberTemplates: true,
+          disablePublicSharing: true,
         },
         user: {
           user: { id: 'u1' },
@@ -69,14 +100,51 @@ describe('AI Module & LocalAiSettingsInterceptor', () => {
       );
       expect(res).toEqual({ ok: true });
       expect(workspaceRepo.updateAiSettings).toHaveBeenCalledTimes(4);
+      expect(workspaceRepo.updateSpaceSettings).toHaveBeenCalledWith('ws1', 'allowPersonal', true);
+      expect(workspaceRepo.updateTemplateSettings).toHaveBeenCalledWith('ws1', 'allowMemberTemplates', true);
+      expect(workspaceRepo.updateSharingSettings).toHaveBeenCalledWith('ws1', 'disabled', true);
+      expect(shareRepo.deleteByWorkspaceId).toHaveBeenCalledWith('ws1');
       expect(req.body).toEqual({ name: 'Docs' });
+    });
+
+    it('persists space-level disablePublicSharing on SpaceController.updateSpace', async () => {
+      process.env.LOCAL_SHARING_CONTROLS_ENABLED = 'true';
+      const spaceRepo = { updateSharingSettings: jest.fn(async () => ({})) };
+      const shareRepo = { deleteBySpaceId: jest.fn(async () => undefined) };
+      const interceptor = new LocalAiSettingsInterceptor(
+        {} as any,
+        spaceRepo as any,
+        shareRepo as any,
+        {} as any,
+        { createForUser: async () => ({ cannot: () => false }) } as any,
+      );
+
+      const req = {
+        body: { spaceId: 'sp1', name: 'Engineering', disablePublicSharing: true },
+        user: { user: { id: 'u1' }, workspace: { id: 'ws1' } },
+      };
+      const ctx = {
+        getClass: () => ({ name: 'SpaceController' }),
+        getHandler: () => ({ name: 'updateSpace' }),
+        switchToHttp: () => ({ getRequest: () => req }),
+      } as unknown as ExecutionContext;
+
+      await lastValueFrom(
+        interceptor.intercept(ctx, { handle: () => of({ id: 'sp1' }) }),
+      );
+      expect(spaceRepo.updateSharingSettings).toHaveBeenCalledWith('sp1', 'ws1', 'disabled', true);
+      expect(shareRepo.deleteBySpaceId).toHaveBeenCalledWith('sp1');
+      expect(req.body).toEqual({ spaceId: 'sp1', name: 'Engineering' });
     });
 
     it('throws BadRequestException for non-boolean settings', () => {
       process.env.LOCAL_AI_ENABLED = 'true';
       const interceptor = new LocalAiSettingsInterceptor(
         { updateAiSettings: jest.fn() } as any,
+        {} as any,
+        {} as any,
         { createForUser: () => ({ cannot: () => false }) } as any,
+        {} as any,
       );
       const req = {
         body: { aiChatReadOnly: 'yes' },
