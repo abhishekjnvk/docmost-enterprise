@@ -15,6 +15,9 @@ function getEnabledLocalFeatures(): LocalFeature[] {
   if (process.env.LOCAL_BASES_ENABLED === 'true') {
     enabled.push(Feature.BASES);
   }
+  if (process.env.LOCAL_BASE_TIMELINE_ENABLED === 'true') {
+    enabled.push(Feature.BASE_TIMELINE);
+  }
   if (process.env.LOCAL_API_KEYS_ENABLED === 'true') {
     enabled.push(Feature.API_KEYS);
   }
@@ -50,6 +53,51 @@ function getEnabledLocalFeatures(): LocalFeature[] {
   }
   if (process.env.LOCAL_DOCX_IMPORT_ENABLED === 'true') {
     enabled.push(Feature.DOCX_IMPORT);
+  }
+  if (process.env.LOCAL_SSO_ENABLED === 'true') {
+    enabled.push(Feature.SSO_CUSTOM, Feature.SSO_GOOGLE);
+  }
+  if (process.env.LOCAL_MFA_ENABLED === 'true') {
+    enabled.push(Feature.MFA);
+  }
+  if (process.env.LOCAL_SCIM_ENABLED === 'true') {
+    enabled.push(Feature.SCIM);
+  }
+  if (process.env.LOCAL_OAUTH_ENABLED === 'true') {
+    enabled.push(Feature.OAUTH);
+  }
+  if (process.env.LOCAL_ACCESS_OVERVIEW_ENABLED === 'true') {
+    enabled.push(Feature.ACCESS_OVERVIEW);
+  }
+  if (process.env.LOCAL_AUDIT_LOGS_ENABLED === 'true') {
+    enabled.push(Feature.AUDIT_LOGS);
+  }
+  if (process.env.LOCAL_SIEM_ENABLED === 'true') {
+    enabled.push(Feature.SIEM);
+  }
+  if (process.env.LOCAL_SECURITY_SETTINGS_ENABLED === 'true') {
+    enabled.push(Feature.SECURITY_SETTINGS);
+  }
+  if (process.env.LOCAL_RETENTION_ENABLED === 'true') {
+    enabled.push(Feature.RETENTION);
+  }
+  if (process.env.LOCAL_EXPORT_CONTROLS_ENABLED === 'true') {
+    enabled.push(Feature.EXPORT_CONTROLS);
+  }
+  if (process.env.LOCAL_VIEWER_COMMENTS_ENABLED === 'true') {
+    enabled.push(Feature.VIEWER_COMMENTS);
+  }
+  if (process.env.LOCAL_CONFLUENCE_IMPORT_ENABLED === 'true') {
+    enabled.push(Feature.CONFLUENCE_IMPORT);
+  }
+  if (process.env.LOCAL_PDF_EXPORT_ENABLED === 'true') {
+    enabled.push(Feature.PDF_EXPORT);
+  }
+  if (process.env.LOCAL_DOCX_EXPORT_ENABLED === 'true') {
+    enabled.push(Feature.DOCX_EXPORT);
+  }
+  if (process.env.LOCAL_PUBLIC_SPACE_APPEARANCE_ENABLED === 'true') {
+    enabled.push(Feature.PUBLIC_SPACE_APPEARANCE);
   }
   return enabled;
 }

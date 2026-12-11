@@ -2,6 +2,38 @@ import { ExecutionContext } from '@nestjs/common';
 import { of, lastValueFrom } from 'rxjs';
 import { LocalBasesEntitlementInterceptor } from './local-bases-entitlement.interceptor';
 
+const ALL_LOCAL_FLAGS = [
+  'LOCAL_BASES_ENABLED',
+  'LOCAL_BASE_TIMELINE_ENABLED',
+  'LOCAL_API_KEYS_ENABLED',
+  'LOCAL_PAGE_VERIFICATION_ENABLED',
+  'LOCAL_AI_ENABLED',
+  'LOCAL_MCP_ENABLED',
+  'LOCAL_ANNOUNCEMENTS_ENABLED',
+  'LOCAL_PERSONAL_SPACES_ENABLED',
+  'LOCAL_TEMPLATES_ENABLED',
+  'LOCAL_SHARING_CONTROLS_ENABLED',
+  'LOCAL_PAGE_PERMISSIONS_ENABLED',
+  'LOCAL_ATTACHMENT_INDEXING_ENABLED',
+  'LOCAL_PDF_IMPORT_ENABLED',
+  'LOCAL_DOCX_IMPORT_ENABLED',
+  'LOCAL_SSO_ENABLED',
+  'LOCAL_MFA_ENABLED',
+  'LOCAL_SCIM_ENABLED',
+  'LOCAL_OAUTH_ENABLED',
+  'LOCAL_ACCESS_OVERVIEW_ENABLED',
+  'LOCAL_AUDIT_LOGS_ENABLED',
+  'LOCAL_SIEM_ENABLED',
+  'LOCAL_SECURITY_SETTINGS_ENABLED',
+  'LOCAL_RETENTION_ENABLED',
+  'LOCAL_EXPORT_CONTROLS_ENABLED',
+  'LOCAL_VIEWER_COMMENTS_ENABLED',
+  'LOCAL_CONFLUENCE_IMPORT_ENABLED',
+  'LOCAL_PDF_EXPORT_ENABLED',
+  'LOCAL_DOCX_EXPORT_ENABLED',
+  'LOCAL_PUBLIC_SPACE_APPEARANCE_ENABLED',
+] as const;
+
 function mockContext(className: string, handlerName: string): ExecutionContext {
   return {
     getClass: () => ({ name: className }),
@@ -10,83 +42,25 @@ function mockContext(className: string, handlerName: string): ExecutionContext {
 }
 
 describe('LocalBasesEntitlementInterceptor', () => {
-  const prevBases = process.env.LOCAL_BASES_ENABLED;
-  const prevApiKeys = process.env.LOCAL_API_KEYS_ENABLED;
-  const prevPageVerification = process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
-  const prevAi = process.env.LOCAL_AI_ENABLED;
-  const prevMcp = process.env.LOCAL_MCP_ENABLED;
-  const prevAnnouncements = process.env.LOCAL_ANNOUNCEMENTS_ENABLED;
-  const prevPersonal = process.env.LOCAL_PERSONAL_SPACES_ENABLED;
-  const prevTemplates = process.env.LOCAL_TEMPLATES_ENABLED;
-  const prevSharing = process.env.LOCAL_SHARING_CONTROLS_ENABLED;
-  const prevPagePermissions = process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
-  const prevAttachmentIndexing = process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
-  const prevPdfImport = process.env.LOCAL_PDF_IMPORT_ENABLED;
-  const prevDocxImport = process.env.LOCAL_DOCX_IMPORT_ENABLED;
+  const savedFlags = Object.fromEntries(
+    ALL_LOCAL_FLAGS.map((k) => [k, process.env[k]]),
+  );
+
+  beforeEach(() => {
+    for (const k of ALL_LOCAL_FLAGS) {
+      delete process.env[k];
+    }
+  });
 
   afterEach(() => {
-    if (prevBases === undefined) delete process.env.LOCAL_BASES_ENABLED;
-    else process.env.LOCAL_BASES_ENABLED = prevBases;
-
-    if (prevApiKeys === undefined) delete process.env.LOCAL_API_KEYS_ENABLED;
-    else process.env.LOCAL_API_KEYS_ENABLED = prevApiKeys;
-
-    if (prevPageVerification === undefined)
-      delete process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
-    else process.env.LOCAL_PAGE_VERIFICATION_ENABLED = prevPageVerification;
-
-    if (prevAi === undefined) delete process.env.LOCAL_AI_ENABLED;
-    else process.env.LOCAL_AI_ENABLED = prevAi;
-
-    if (prevMcp === undefined) delete process.env.LOCAL_MCP_ENABLED;
-    else process.env.LOCAL_MCP_ENABLED = prevMcp;
-
-    if (prevAnnouncements === undefined)
-      delete process.env.LOCAL_ANNOUNCEMENTS_ENABLED;
-    else process.env.LOCAL_ANNOUNCEMENTS_ENABLED = prevAnnouncements;
-
-    if (prevPersonal === undefined)
-      delete process.env.LOCAL_PERSONAL_SPACES_ENABLED;
-    else process.env.LOCAL_PERSONAL_SPACES_ENABLED = prevPersonal;
-
-    if (prevTemplates === undefined) delete process.env.LOCAL_TEMPLATES_ENABLED;
-    else process.env.LOCAL_TEMPLATES_ENABLED = prevTemplates;
-
-    if (prevSharing === undefined)
-      delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
-    else process.env.LOCAL_SHARING_CONTROLS_ENABLED = prevSharing;
-
-    if (prevPagePermissions === undefined)
-      delete process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
-    else process.env.LOCAL_PAGE_PERMISSIONS_ENABLED = prevPagePermissions;
-
-    if (prevAttachmentIndexing === undefined)
-      delete process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
-    else process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED = prevAttachmentIndexing;
-
-    if (prevPdfImport === undefined)
-      delete process.env.LOCAL_PDF_IMPORT_ENABLED;
-    else process.env.LOCAL_PDF_IMPORT_ENABLED = prevPdfImport;
-
-    if (prevDocxImport === undefined)
-      delete process.env.LOCAL_DOCX_IMPORT_ENABLED;
-    else process.env.LOCAL_DOCX_IMPORT_ENABLED = prevDocxImport;
+    for (const k of ALL_LOCAL_FLAGS) {
+      if (savedFlags[k] === undefined) delete process.env[k];
+      else process.env[k] = savedFlags[k];
+    }
   });
 
   it('adds bases feature for non-cloud entitlements when LOCAL_BASES_ENABLED=true', async () => {
     process.env.LOCAL_BASES_ENABLED = 'true';
-    delete process.env.LOCAL_API_KEYS_ENABLED;
-    delete process.env.LOCAL_PAGE_VERIFICATION_ENABLED;
-    delete process.env.LOCAL_AI_ENABLED;
-    delete process.env.LOCAL_MCP_ENABLED;
-    delete process.env.LOCAL_ANNOUNCEMENTS_ENABLED;
-    delete process.env.LOCAL_PERSONAL_SPACES_ENABLED;
-    delete process.env.LOCAL_TEMPLATES_ENABLED;
-    delete process.env.LOCAL_SHARING_CONTROLS_ENABLED;
-    delete process.env.LOCAL_PAGE_PERMISSIONS_ENABLED;
-    delete process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED;
-    delete process.env.LOCAL_PDF_IMPORT_ENABLED;
-    delete process.env.LOCAL_DOCX_IMPORT_ENABLED;
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -97,20 +71,10 @@ describe('LocalBasesEntitlementInterceptor', () => {
     expect(res).toEqual({ cloud: false, tier: 'free', features: ['bases'] });
   });
 
-  it('adds enabled local features without duplicates when flags are true', async () => {
-    process.env.LOCAL_BASES_ENABLED = 'true';
-    process.env.LOCAL_API_KEYS_ENABLED = 'true';
-    process.env.LOCAL_PAGE_VERIFICATION_ENABLED = 'true';
-    process.env.LOCAL_AI_ENABLED = 'true';
-    process.env.LOCAL_MCP_ENABLED = 'true';
-    process.env.LOCAL_ANNOUNCEMENTS_ENABLED = 'true';
-    process.env.LOCAL_PERSONAL_SPACES_ENABLED = 'true';
-    process.env.LOCAL_TEMPLATES_ENABLED = 'true';
-    process.env.LOCAL_SHARING_CONTROLS_ENABLED = 'true';
-    process.env.LOCAL_PAGE_PERMISSIONS_ENABLED = 'true';
-    process.env.LOCAL_ATTACHMENT_INDEXING_ENABLED = 'true';
-    process.env.LOCAL_PDF_IMPORT_ENABLED = 'true';
-    process.env.LOCAL_DOCX_IMPORT_ENABLED = 'true';
+  it('adds all enabled local features without duplicates when flags are true', async () => {
+    for (const k of ALL_LOCAL_FLAGS) {
+      process.env[k] = 'true';
+    }
     const interceptor = new LocalBasesEntitlementInterceptor();
     const res = await lastValueFrom(
       interceptor.intercept(
@@ -126,6 +90,7 @@ describe('LocalBasesEntitlementInterceptor', () => {
       tier: 'free',
       features: [
         'bases',
+        'bases:timeline',
         'api:keys',
         'page:verification',
         'ai',
@@ -140,6 +105,22 @@ describe('LocalBasesEntitlementInterceptor', () => {
         'attachment:indexing',
         'import:pdf',
         'import:docx',
+        'sso:custom',
+        'sso:google',
+        'mfa',
+        'scim',
+        'oauth',
+        'access:overview',
+        'audit:logs',
+        'siem',
+        'security:settings',
+        'retention',
+        'export:controls',
+        'comment:viewer',
+        'import:confluence',
+        'export:pdf',
+        'export:docx',
+        'public-space:appearance',
       ],
     });
   });
@@ -167,8 +148,7 @@ describe('LocalBasesEntitlementInterceptor', () => {
     });
   });
 
-  it('leaves entitlements unchanged when LOCAL_BASES_ENABLED is not true', async () => {
-    delete process.env.LOCAL_BASES_ENABLED;
+  it('leaves entitlements unchanged when local flags are not true', async () => {
     const interceptor = new LocalBasesEntitlementInterceptor();
     const payload = { cloud: false, tier: 'free', features: [] };
     const res = await lastValueFrom(
