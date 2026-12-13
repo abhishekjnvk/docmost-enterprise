@@ -43,6 +43,9 @@ import { SessionService } from '../../../core/session/session.service';
 
 const BACKUP_CODE_COUNT = 10;
 
+// Identity-provider backed sign-ins that delegate MFA to the provider.
+const FEDERATED_SSO_SOURCES = ['saml', 'oidc', 'google'] as const;
+
 @Injectable()
 export class MfaService {
   constructor(
@@ -321,9 +324,19 @@ export class MfaService {
       .executeTakeFirst();
 
     const mfaFeatureActive = this.isEnabled(workspace);
-    const userHasMfa = mfaFeatureActive && Boolean(mfaRow?.isEnabled);
+    // SAML, OIDC and Google sign-ins never ask for a Docmost code nor force a
+    // Docmost MFA setup: those accounts rely on the identity provider's MFA.
+    // Password and LDAP sign-ins still go through the Docmost challenge.
+    const federatedSso = FEDERATED_SSO_SOURCES.some(
+      (type) => source === `sso:${type}`,
+    );
+    const userHasMfa =
+      !federatedSso && mfaFeatureActive && Boolean(mfaRow?.isEnabled);
     const requiresMfaSetup =
-      mfaFeatureActive && !userHasMfa && Boolean(workspace.enforceMfa);
+      !federatedSso &&
+      mfaFeatureActive &&
+      !userHasMfa &&
+      Boolean(workspace.enforceMfa);
 
     if (userHasMfa || requiresMfaSetup) {
       const mfaToken = await this.tokenService.generateMfaToken(

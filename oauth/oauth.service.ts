@@ -367,11 +367,34 @@ export class OAuthService {
     };
   }
 
+  /**
+   * RFC 8707 resource indicator. MCP clients ask for the MCP endpoint as the
+   * resource; anything else is rejected instead of silently ignored.
+   */
+  private resolveAudience(
+    resource: string | undefined,
+    workspace: Workspace,
+  ): string {
+    const base = this.domainService
+      .getUrl(workspace.hostname)
+      .replace(/\/$/, '');
+    if (!resource) {
+      return base;
+    }
+
+    const normalized = resource.replace(/\/$/, '');
+    if (normalized !== base && normalized !== `${base}/mcp`) {
+      throw new BadRequestException('Invalid resource');
+    }
+    return normalized;
+  }
+
   private async issueTokenPair(opts: {
     userId: string;
     grantId: string;
     workspace: Workspace;
     scopes: string[];
+    audience: string;
   }) {
     const jti = uuid7();
     const rawRefresh = randomBytes(32).toString('base64url');
@@ -386,7 +409,7 @@ export class OAuthService {
       workspaceId: opts.workspace.id,
       grantId: opts.grantId,
       scope: opts.scopes.join(' '),
-      aud: this.domainService.getUrl(opts.workspace.hostname),
+      aud: opts.audience,
       iss: this.domainService.getUrl(opts.workspace.hostname),
       jti,
       type: JwtType.OAUTH_ACCESS,
@@ -425,6 +448,7 @@ export class OAuthService {
   ) {
     this.ensureEnabled(workspace);
     const creds = this.extractClientCredentials(dto, authHeader);
+    const audience = this.resolveAudience(dto.resource, workspace);
 
     if (dto.grant_type === 'authorization_code') {
       if (!dto.code || !dto.redirect_uri) {
@@ -515,6 +539,7 @@ export class OAuthService {
         grantId: grant.id,
         workspace,
         scopes,
+        audience,
       });
     }
 
@@ -568,6 +593,7 @@ export class OAuthService {
         grantId: tokenRow.grantId,
         workspace,
         scopes,
+        audience,
       });
     }
 

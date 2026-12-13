@@ -58,6 +58,22 @@ export class PersonalSpaceService {
       throw new BadRequestException('Personal space already exists');
     }
 
+    // A trashed personal space holds the user's slot until it is purged.
+    const trashed = await this.db
+      .selectFrom('spaces')
+      .select('id')
+      .where('workspaceId', '=', workspace.id)
+      .where('creatorId', '=', user.id)
+      .where('isPersonal', '=', true)
+      .where('deletedAt', 'is not', null)
+      .executeTakeFirst();
+
+    if (trashed) {
+      throw new BadRequestException(
+        'Your personal space is in the trash. Restore it before creating a new one.',
+      );
+    }
+
     const firstName = (user.name ?? '').trim().split(/\s+/)[0] || 'My';
     const name = dto.name?.trim() || `${firstName}'s space`;
     const slug = await this.generateUniqueSlug(workspace.id);

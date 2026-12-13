@@ -6,6 +6,7 @@ import { BaseService } from './services/base.service';
 import { BasePropertyService } from './services/base-property.service';
 import { BaseViewService } from './services/base-view.service';
 import { BaseRowService } from './services/base-row.service';
+import { BaseCsvImportService } from './services/base-csv-import.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
 describe('BaseController (ValidationPipe & Kanban routes)', () => {
@@ -39,6 +40,10 @@ describe('BaseController (ValidationPipe & Kanban routes)', () => {
         { provide: BasePropertyService, useValue: propertyService },
         { provide: BaseViewService, useValue: viewService },
         { provide: BaseRowService, useValue: rowService },
+        {
+          provide: BaseCsvImportService,
+          useValue: { enqueue: jest.fn(async () => ({ id: 'task-1' })) },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)

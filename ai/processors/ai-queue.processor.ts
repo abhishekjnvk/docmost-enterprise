@@ -57,6 +57,12 @@ export class AiQueueProcessor extends WorkerHost {
           await this.deleteWorkspaceEmbeddings(job.data.workspaceId);
         }
         break;
+      case QueueJob.PAGE_CREATED:
+      case QueueJob.PAGE_CONTENT_UPDATED:
+        for (const pageId of (job.data?.pageIds ?? []) as string[]) {
+          await this.indexPage(pageId);
+        }
+        break;
       case QueueJob.GENERATE_PAGE_EMBEDDINGS:
         if (job.data?.pageId) {
           await this.indexPage(job.data.pageId);
@@ -116,7 +122,8 @@ export class AiQueueProcessor extends WorkerHost {
     const { embeddings } = await embedMany({
       model,
       values: chunks.map((c) => c.text),
-    });
+      ...this.aiProvider.getEmbeddingRequestOptions(),
+    } as Parameters<typeof embedMany>[0]);
 
     const modelName = this.aiProvider.getEmbeddingModelName() || 'default';
     for (let i = 0; i < chunks.length; i++) {

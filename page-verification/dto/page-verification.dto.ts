@@ -53,7 +53,7 @@ export class CreateVerificationDto {
 
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(20)
+  @ArrayMaxSize(5)
   @IsUUID(undefined, { each: true })
   verifierIds: string[];
 }
@@ -84,7 +84,7 @@ export class UpdateVerificationDto {
   @IsOptional()
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(20)
+  @ArrayMaxSize(5)
   @IsUUID(undefined, { each: true })
   verifierIds?: string[];
 }

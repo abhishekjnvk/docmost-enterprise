@@ -6,6 +6,31 @@ import { createOllama } from 'ai-sdk-ollama';
 import type { EmbeddingModel, LanguageModel } from 'ai';
 import { EnvironmentService } from '../../../integrations/environment/environment.service';
 
+/*
+ * Output sizes of the preset embedding models. Only a custom model needs
+ * AI_EMBEDDING_DIMENSION; the value also fixes the size of the pgvector index.
+ */
+const EMBEDDING_PRESET_DIMENSIONS: Record<string, number> = {
+  'text-embedding-3-small': 1536,
+  'text-embedding-3-large': 3072,
+  'text-embedding-ada-002': 1536,
+  'text-embedding-004': 768,
+  'gemini-embedding-001': 3072,
+  'nomic-embed-text': 768,
+  'mxbai-embed-large': 1024,
+  'bge-m3': 1024,
+  'snowflake-arctic-embed:335m': 1024,
+};
+
+/** Models that reject a `dimensions` parameter keep their fixed size. */
+const EMBEDDING_FIXED_SIZE_MODELS = new Set([
+  'text-embedding-ada-002',
+  'nomic-embed-text',
+  'mxbai-embed-large',
+  'bge-m3',
+  'snowflake-arctic-embed:335m',
+]);
+
 @Injectable()
 export class AiProviderService {
   constructor(private readonly environmentService: EnvironmentService) {}
@@ -42,6 +67,48 @@ export class AiProviderService {
   getChatModel(): LanguageModel {
     const modelId = this.getChatModelName();
     return this.buildLanguageModel(modelId);
+  }
+
+  /** Output size of the embedding model, in dimensions. */
+  getEmbeddingDimension(): number | undefined {
+    const configured = this.environmentService.getAiEmbeddingDimension();
+    if (Number.isInteger(configured) && configured > 0) {
+      return configured;
+    }
+    return EMBEDDING_PRESET_DIMENSIONS[this.getEmbeddingModelName()];
+  }
+
+  /**
+   * Whether the embedding API accepts a `dimensions` parameter (Matryoshka
+   * representation learning). Unset falls back to the model preset, and to
+   * true for unknown models.
+   */
+  shouldSendEmbeddingDimension(): boolean {
+    const configured = this.environmentService.getAiEmbeddingSupportsMrl();
+    if (configured !== undefined) {
+      return configured;
+    }
+    return !EMBEDDING_FIXED_SIZE_MODELS.has(this.getEmbeddingModelName());
+  }
+
+  /** Extra `embedMany` options that pin the embedding output size. */
+  getEmbeddingRequestOptions(): Record<string, unknown> {
+    const dimension = this.getEmbeddingDimension();
+    if (!dimension || !this.shouldSendEmbeddingDimension()) {
+      return {};
+    }
+
+    const driver = this.environmentService.getAiDriver()?.toLowerCase();
+    if (driver === 'gemini') {
+      return { providerOptions: { google: { outputDimensionality: dimension } } };
+    }
+    if (driver === 'ollama') {
+      return { providerOptions: { ollama: { dimensions: dimension } } };
+    }
+    if (driver === 'openai' || driver === 'openai-compatible') {
+      return { providerOptions: { openai: { dimensions: dimension } } };
+    }
+    return {};
   }
 
   getEmbeddingModel(): EmbeddingModel | null {

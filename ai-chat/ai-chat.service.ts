@@ -34,6 +34,8 @@ import { StorageService } from '../../integrations/storage/storage.service';
 import { getProsemirrorContent } from '../../common/helpers/prosemirror/utils';
 import { jsonToMarkdown, jsonToText } from '../../collaboration/collaboration.util';
 import { toJsonb } from '../base/base.types';
+import * as mammoth from 'mammoth';
+import { extractText, processPdf } from '@docmost/pdf-inspector';
 import { AiProviderService } from '../ai/services/ai-provider.service';
 import {
   AiChatIdDto,
@@ -56,6 +58,7 @@ const ALLOWED_CHAT_EXTENSIONS = new Set([
 ]);
 
 const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.csv', '.json']);
+const MAX_ATTACHMENT_TEXT_LENGTH = 50000;
 
 function serializeChat(chat: any) {
   return {
@@ -262,9 +265,10 @@ export class AiChatService {
     const filePath = `${workspace.id}/ai-chat/${attachmentId}/${prepared.fileName}`;
     await this.storageService.upload(filePath, prepared.buffer!);
 
-    const textContent = TEXT_EXTENSIONS.has(prepared.fileExtension)
-      ? prepared.buffer!.toString('utf8').slice(0, 50000)
-      : null;
+    const textContent = await this.extractAttachmentText(
+      prepared.buffer!,
+      prepared.fileExtension,
+    );
 
     const inserted = await this.attachmentRepo.insertAttachment({
       id: attachmentId,
@@ -287,6 +291,37 @@ export class AiChatService {
       fileSize: Number(inserted.fileSize ?? prepared.fileSize),
       mimeType: inserted.mimeType ?? prepared.mimeType,
     };
+  }
+
+  /**
+   * Files the model can read are attached to the prompt as text, so PDF and
+   * Word attachments are converted instead of being sent as opaque binaries.
+   */
+  private async extractAttachmentText(
+    buffer: Buffer,
+    fileExt: string,
+  ): Promise<string | null> {
+    const ext = (fileExt || '').toLowerCase();
+    let raw = '';
+
+    try {
+      if (TEXT_EXTENSIONS.has(ext)) {
+        raw = buffer.toString('utf8');
+      } else if (ext === '.pdf') {
+        raw = extractText(buffer) ?? '';
+        if (!raw.trim()) {
+          raw = processPdf(buffer).markdown ?? '';
+        }
+      } else if (ext === '.docx') {
+        const result = await mammoth.extractRawText({ buffer });
+        raw = result.value ?? '';
+      }
+    } catch {
+      return null;
+    }
+
+    const clean = raw.replace(/\0/g, '').trim();
+    return clean ? clean.slice(0, MAX_ATTACHMENT_TEXT_LENGTH) : null;
   }
 
   async sendMessage(

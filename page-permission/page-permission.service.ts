@@ -96,14 +96,22 @@ export class PagePermissionService {
       throw new ForbiddenException();
     }
 
-    const canEdit = level.hasAnyRestriction
-      ? level.canEdit
-      : ability.can(SpaceCaslAction.Edit, SpaceCaslSubject.Page);
+    const canEdit =
+      ability.can(SpaceCaslAction.Edit, SpaceCaslSubject.Page) &&
+      (!level.hasAnyRestriction || level.canEdit);
+
+    // Space admins (full access) can manage permissions on any page they can
+    // view. Space writers can only when the page is open or they hold a page
+    // writer role. Space readers never can.
+    const isSpaceAdmin = ability.can(
+      SpaceCaslAction.Manage,
+      SpaceCaslSubject.Settings,
+    );
 
     return {
       ...level,
       canEdit,
-      canManage: canEdit,
+      canManage: isSpaceAdmin || canEdit,
     };
   }
 
@@ -536,7 +544,8 @@ export class PagePermissionService {
   ) {
     this.ensureEnabled(workspace);
     const page = await this.findPageInWorkspace(dto.pageId, workspace.id);
-    await this.pageAccessService.validateCanView(page, user);
+    // Who has access is only visible to the people who can change it.
+    await this.validateCanManage(page, user);
 
     const pageAccess = await this.pagePermissionRepo.findPageAccessByPageId(
       page.id,

@@ -122,6 +122,7 @@ describe('AnnouncementController & AnnouncementService', () => {
       const svc = new AnnouncementService(
         { selectFrom: () => chain } as any,
         { createForUser: () => ({ cannot: () => false }) } as any,
+        { logWithContext: async () => undefined } as any,
       );
 
       await expect(

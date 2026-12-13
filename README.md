@@ -39,6 +39,7 @@ This directory implements self-hosted Enterprise modules inside `apps/server/src
 | SIEM Streaming | `siem/` | `siem` |
 | Security, Retention, Export & Comment Controls | `security/` | `security:settings`, `retention`, `export:controls`, `comment:viewer` |
 | Public Space Appearance | `public-space-ee/` | `public-space:appearance` |
+| Custom CSS Injection | `custom-css/` | `EE_HIDE_BRANDING`, `EE_HIDE_PUBLIC_COPY_PAGE`, `EE_LIGHT_THEME`, `EE_DARK_PALETTE`, `EE_CUSTOM_CSS` |
 
 ---
 
@@ -118,6 +119,26 @@ curl http://localhost:3001/api/health
 ```bash
 pnpm --filter ./apps/server exec jest src/ee
 ```
+
+---
+
+## Custom CSS Injection
+
+[custom-css/](file:///Users/abhishek/docmost/apps/server/src/ee/custom-css/custom-css.service.ts) registers a Fastify `onSend` hook that appends a `<style id="ee-custom-css">` to every HTML document the server serves, so branding and surface tweaks land without touching `apps/client/`.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `EE_HIDE_BRANDING` | `true` | Hides the "Powered by Docmost" footer on public spaces, the space directory and public forms. `false` / `0` / `off` disables it. |
+| `EE_HIDE_PUBLIC_COPY_PAGE` | `true` | Removes the "Copy page" button from public space and shared page headers. The code block's copy action is left alone. |
+| `EE_LIGHT_THEME` | `true` | Restates the light `--dds-*` tokens and the Mantine variables the client pins as literals: a lighter canvas, softer lines and gentler hovers. |
+| `EE_DARK_PALETTE` | built-in slate | Ten comma-separated hex shades for `--mantine-color-dark-0` … `dark-9`. Unset uses the built-in palette, `off` / `default` drops the dark rules. |
+| `EE_CUSTOM_CSS` | — | Raw CSS appended after the built-in rules. |
+
+Both schemes are restated on `html:root[data-mantine-color-scheme="dark"|"light"]`, one type selector more specific than Mantine's own `:root[...]` blocks, so they win without `!important`. Mantine resolves body, text, dimmed, default and border variables from the dark tuple, so the whole app follows. The built-in dark palette is a dark blue-grey slate (hue 213, ~45% saturation) and measures 13.5:1 for text on the body, 6.4:1 dimmed, 5.0:1 placeholder and 1.9:1 borders; the light tokens sit at 18.1:1, 6.4:1 and 5.0:1 for text, secondary and tertiary on a panel.
+
+Both schemes also set the editor's text hierarchy explicitly: body copy takes the softer step and headings the brighter one, so headings read as headings rather than only larger text. The fixed page header (`[data-page-header="true"]`) gets its own surface in dark and a hairline in light, via an inset shadow so the 45px header height is unchanged.
+
+The hook only reaches HTML that Nest serves itself, i.e. a built client under `apps/client/dist`. When the client is served by the Vite dev server or by an external host, that host's HTML is untouched and the injection has no effect.
 
 ---
 

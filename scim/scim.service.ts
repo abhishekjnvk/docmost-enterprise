@@ -423,6 +423,21 @@ export class ScimService {
     return this.toScimUser(user, workspace);
   }
 
+  /** Workspace email domains also gate users added through SCIM. */
+  private assertAllowedEmailDomain(email: string, workspace: Workspace): void {
+    const domains = (workspace.emailDomains ?? []).map((domain) =>
+      domain.toLowerCase(),
+    );
+    if (domains.length === 0) return;
+
+    const domain = email.split('@')[1]?.toLowerCase() ?? '';
+    if (!domains.includes(domain)) {
+      throw new BadRequestException(
+        `The email domain "${domain}" is not approved for this workspace.`,
+      );
+    }
+  }
+
   private extractScimUserFields(body: Record<string, any>) {
     const emailRaw =
       body.emails?.find?.((e: any) => e.primary)?.value ||
@@ -450,6 +465,8 @@ export class ScimService {
     if (!email) {
       throw new BadRequestException('userName or email is required');
     }
+
+    this.assertAllowedEmailDomain(email, workspace);
 
     const existing = await this.userRepo.findByEmail(email, workspace.id, {
       includeScimExternalId: true,
@@ -540,6 +557,10 @@ export class ScimService {
       if (name) updates.name = name;
       if (scimExternalId !== null) updates.scimExternalId = scimExternalId;
       updates.deactivatedAt = active ? null : new Date();
+    }
+
+    if (updates.email && updates.email !== existing.email) {
+      this.assertAllowedEmailDomain(updates.email, workspace);
     }
 
     await this.userRepo.updateUser(updates, existing.id, workspace.id);

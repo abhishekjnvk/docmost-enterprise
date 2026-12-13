@@ -27,6 +27,7 @@ import {
   SpaceCaslSubject,
 } from '../../core/casl/interfaces/space-ability.type';
 import { SearchDTO } from '../../core/search/dto/search.dto';
+import { AttachmentSearchService } from '../typesense/services/attachment-search.service';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const tsquery = require('pg-tsquery')();
@@ -64,6 +65,7 @@ export class AttachmentEeService {
     private readonly licenseCheckService: LicenseCheckService,
     private readonly spaceAbility: SpaceAbilityFactory,
     @InjectQueue(QueueName.SEARCH_QUEUE) private readonly searchQueue: Queue,
+    private readonly attachmentSearchService: AttachmentSearchService,
   ) {}
 
   private isFeatureEnabledForWorkspace(_workspace?: Workspace | null): boolean {
@@ -230,6 +232,19 @@ export class AttachmentEeService {
 
     if (query.length < 1 && !browseByCreator) {
       return { items: [] };
+    }
+
+    // With a search backend configured the matches come from its index; page
+    // access is still enforced while the rows are hydrated.
+    if (
+      this.environmentService.getSearchDriver() === 'typesense' &&
+      this.attachmentSearchService.isEnabled()
+    ) {
+      return this.attachmentSearchService.searchAttachments(
+        searchParams,
+        user,
+        workspace,
+      );
     }
 
     const parsedTsQuery = query ? tsquery(query + '*') : '';

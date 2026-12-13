@@ -4,14 +4,17 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Req,
   Res,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { FastifyReply } from 'fastify';
 import { User, Workspace } from '@docmost/db/types/entity.types';
 import { AuthUser } from '../../common/decorators/auth-user.decorator';
 import { AuthWorkspace } from '../../common/decorators/auth-workspace.decorator';
 import { SkipTransform } from '../../common/decorators/skip-transform.decorator';
+import { FileInterceptor } from '../../common/interceptors/file.interceptor';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
   BasePageIdDto,
@@ -44,6 +47,7 @@ import { BaseService } from './services/base.service';
 import { BasePropertyService } from './services/base-property.service';
 import { BaseViewService } from './services/base-view.service';
 import { BaseRowService } from './services/base-row.service';
+import { BaseCsvImportService } from './services/base-csv-import.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('bases')
@@ -53,6 +57,7 @@ export class BaseController {
     private readonly propertyService: BasePropertyService,
     private readonly viewService: BaseViewService,
     private readonly rowService: BaseRowService,
+    private readonly csvImportService: BaseCsvImportService,
   ) {}
 
   @HttpCode(HttpStatus.OK)
@@ -115,6 +120,17 @@ export class BaseController {
         `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
       )
       .send(csv);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('import-csv')
+  @UseInterceptors(FileInterceptor)
+  async importCsv(
+    @Req() req: any,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+  ) {
+    return this.csvImportService.enqueue(req, user, workspace);
   }
 
   @HttpCode(HttpStatus.OK)

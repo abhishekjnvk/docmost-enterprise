@@ -7,6 +7,7 @@ import {
   Post,
   Req,
   Res,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { FastifyReply } from 'fastify';
@@ -17,8 +18,10 @@ import { AuthWorkspace } from '../../common/decorators/auth-workspace.decorator'
 import { OAuthScope } from '../../common/decorators/oauth-scope.decorator';
 import { SkipTransform } from '../../common/decorators/skip-transform.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { McpAuthExceptionFilter } from './mcp-auth.filter';
 import { McpService } from './mcp.service';
 
+@UseFilters(McpAuthExceptionFilter)
 @UseGuards(JwtAuthGuard)
 @Controller('mcp')
 export class McpController {

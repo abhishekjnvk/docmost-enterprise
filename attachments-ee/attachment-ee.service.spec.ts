@@ -40,6 +40,7 @@ describe('AttachmentEeService', () => {
       { hasFeature: jest.fn(() => false) } as any,
       {} as any,
       searchQueue,
+      { isEnabled: () => false } as any,
     );
 
     await service.indexAttachment('att-1');

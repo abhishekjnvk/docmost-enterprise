@@ -9,6 +9,7 @@ import { TransformHttpResponseInterceptor } from '../../common/interceptors/http
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { JwtType } from '../../core/auth/dto/jwt-payload';
 import { McpController } from './mcp.controller';
+import { DomainService } from '../../integrations/environment/domain.service';
 import { McpService } from './mcp.service';
 
 describe('McpController & McpService', () => {
@@ -78,7 +79,13 @@ describe('McpController & McpService', () => {
 
       const moduleRef = await Test.createTestingModule({
         controllers: [McpController],
-        providers: [{ provide: McpService, useValue: svc }],
+        providers: [
+          { provide: McpService, useValue: svc },
+          {
+            provide: DomainService,
+            useValue: { getUrl: () => 'http://localhost:3000' },
+          },
+        ],
       })
         .overrideGuard(JwtAuthGuard)
         .useValue({

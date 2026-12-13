@@ -114,6 +114,10 @@ export class TokenRequestDto {
   @IsOptional()
   @IsString()
   refresh_token?: string;
+
+  @IsOptional()
+  @IsString()
+  resource?: string;
 }
 
 export class RevokeTokenDto {

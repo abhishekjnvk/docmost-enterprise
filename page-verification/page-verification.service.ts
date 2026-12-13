@@ -472,8 +472,12 @@ export class PageVerificationService {
       throw new NotFoundException('Page verification not found');
     }
 
+    // Assigned verifiers may verify with view access alone; space admins need
+    // edit access on the page.
     const verifiers = await this.loadVerifiers(existing.id);
-    if (!verifiers.some((v) => v.id === user.id)) {
+    const isVerifier = verifiers.some((v) => v.id === user.id);
+    const isSpaceAdmin = await this.isSpaceAdmin(user, page.spaceId);
+    if (!isVerifier && !(isSpaceAdmin && canEdit)) {
       throw new ForbiddenException('Only assigned verifiers can verify this page');
     }
 
@@ -653,7 +657,9 @@ export class PageVerificationService {
     }
 
     const verifiers = await this.loadVerifiers(existing.id);
-    if (!verifiers.some((v) => v.id === user.id)) {
+    const isVerifier = verifiers.some((v) => v.id === user.id);
+    const isSpaceAdmin = await this.isSpaceAdmin(user, page.spaceId);
+    if (!isVerifier && !(isSpaceAdmin && canEdit)) {
       throw new ForbiddenException('Only assigned verifiers can reject approval');
     }
 
@@ -1109,7 +1115,7 @@ export class PageVerificationService {
       rejectedHistoryId: verification.rejectedHistoryId,
       verifiers,
       permissions: {
-        canVerify: isVerifier,
+        canVerify: isVerifier || (isSpaceAdmin && canEdit),
         canManage,
         canSubmitForApproval:
           verification.type === 'qms' &&

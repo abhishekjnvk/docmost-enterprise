@@ -53,7 +53,7 @@ export class QueryAuditLogsDto {
 export class UpdateAuditRetentionDto {
   @Type(() => Number)
   @IsInt()
-  @Min(1)
+  @Min(30)
   @Max(3650)
   auditRetentionDays: number;
 }

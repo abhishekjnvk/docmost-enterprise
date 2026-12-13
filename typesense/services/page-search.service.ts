@@ -11,6 +11,17 @@ import {
   resolveVerificationStatus,
   VerificationStatus,
 } from '../../../core/page/verification/page-verification-status.utils';
+
+/** Statuses the search "Verified only" filter matches. */
+const VERIFIED_SEARCH_STATUSES = new Set<VerificationStatus>([
+  VerificationStatus.VERIFIED,
+  VerificationStatus.EXPIRING,
+  VerificationStatus.APPROVED,
+]);
+
+function isVerifiedSearchStatus(status?: VerificationStatus): boolean {
+  return status ? VERIFIED_SEARCH_STATUSES.has(status) : false;
+}
 import {
   TypesensePageDocument,
   TypesenseService,
@@ -28,6 +39,35 @@ export class PageSearchService {
     private readonly spaceMemberRepo: SpaceMemberRepo,
     private readonly pagePermissionRepo: PagePermissionRepo,
   ) {}
+
+  /** Backfill for one workspace: indexes every live page in batches. */
+  async indexWorkspacePages(workspaceId: string): Promise<void> {
+    if (!this.typesenseService.isEnabled()) return;
+
+    const batchSize = 250;
+    let cursor: string | null = null;
+    for (;;) {
+      let query = this.db
+        .selectFrom('pages')
+        .select('id')
+        .where('workspaceId', '=', workspaceId)
+        .where('deletedAt', 'is', null)
+        .orderBy('id', 'asc')
+        .limit(batchSize);
+
+      if (cursor) {
+        query = query.where('id', '>', cursor);
+      }
+
+      const batch = await query.execute();
+      if (batch.length === 0) break;
+
+      await this.indexPages(batch.map((page) => page.id));
+
+      cursor = batch[batch.length - 1].id;
+      if (batch.length < batchSize) break;
+    }
+  }
 
   async indexPages(pageIds: string[]): Promise<void> {
     const uniqueIds = Array.from(new Set(pageIds.filter(Boolean)));
@@ -88,7 +128,7 @@ export class PageSearchService {
     const verifiedByPageId = new Map<string, boolean>();
     for (const row of verificationRows) {
       const status = resolveVerificationStatus(row);
-      verifiedByPageId.set(row.pageId, status === 'verified');
+      verifiedByPageId.set(row.pageId, isVerifiedSearchStatus(status));
     }
 
     const docs: TypesensePageDocument[] = activePages.map((page) => ({
@@ -285,7 +325,7 @@ export class PageSearchService {
       // Guard against stale Typesense verification flag after expiry
       if (
         searchParams.verifiedOnly === true &&
-        verificationStatus !== 'verified'
+        !isVerifiedSearchStatus(verificationStatus)
       ) {
         continue;
       }

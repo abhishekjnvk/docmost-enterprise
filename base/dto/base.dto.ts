@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsIn,
   IsInt,
@@ -13,6 +14,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
+  BASE_LIMITS,
   BASE_PROPERTY_TYPES,
   BASE_TEMPLATES,
   BASE_VIEW_TYPES,
@@ -281,6 +283,7 @@ export class ListRowsDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(BASE_LIMITS.sortRules)
   sorts?: ViewSortConfig[];
 
   @IsOptional()
@@ -412,6 +415,17 @@ export class ExportCsvDto {
   @IsOptional()
   @IsObject()
   filter?: FilterNode;
+
+  // Visible columns of the exporting view, in display order.
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  propertyIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(BASE_LIMITS.sortRules)
+  sorts?: ViewSortConfig[];
 
   @IsOptional()
   @IsString()

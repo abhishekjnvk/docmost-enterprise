@@ -13,6 +13,11 @@ import { User, Workspace } from '@docmost/db/types/entity.types';
 import { AuthUser } from '../../common/decorators/auth-user.decorator';
 import { AuthWorkspace } from '../../common/decorators/auth-workspace.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
+import {
+  ALL_NAMED_THROTTLERS_SKIPPED,
+  AUTH_THROTTLER,
+} from '../../integrations/throttle/throttler-names';
 import { RequireSessionAuth } from '../../common/decorators/require-session-auth.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
@@ -39,6 +44,8 @@ export class MfaController {
   }
 
   @Public()
+  @SkipThrottle({ ...ALL_NAMED_THROTTLERS_SKIPPED, [AUTH_THROTTLER]: false })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   @Post('setup')
   async setup(
@@ -50,6 +57,8 @@ export class MfaController {
   }
 
   @Public()
+  @SkipThrottle({ ...ALL_NAMED_THROTTLERS_SKIPPED, [AUTH_THROTTLER]: false })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   @Post('enable')
   async enable(
@@ -88,6 +97,8 @@ export class MfaController {
   }
 
   @Public()
+  @SkipThrottle({ ...ALL_NAMED_THROTTLERS_SKIPPED, [AUTH_THROTTLER]: false })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   @Post('verify')
   async verify(
@@ -100,6 +111,8 @@ export class MfaController {
   }
 
   @Public()
+  @SkipThrottle({ ...ALL_NAMED_THROTTLERS_SKIPPED, [AUTH_THROTTLER]: false })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   @Post('validate-access')
   async validateAccess(

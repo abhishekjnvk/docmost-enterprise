@@ -924,11 +924,17 @@ export class SsoService {
     );
   }
 
+  /**
+   * Group sync mirrors the identity provider: groups it no longer lists are
+   * removed from the member, so a stale mapping does not keep access alive.
+   */
   private async syncGroups(
     userId: string,
     workspaceId: string,
     externalGroupNames: string[],
   ): Promise<void> {
+    const syncedGroupIds = new Set<string>();
+
     for (const rawName of externalGroupNames) {
       const name = rawName.replace(/^CN=([^,]+).*$/i, '$1').trim();
       if (!name) continue;
@@ -941,6 +947,8 @@ export class SsoService {
           isExternal: true,
         });
       }
+      syncedGroupIds.add(group.id);
+
       const existingMember = await this.db
         .selectFrom('groupUsers')
         .select('id')
@@ -953,6 +961,36 @@ export class SsoService {
           userId,
         });
       }
+    }
+
+    // Only groups that come from the provider are cleared; groups created in
+    // Docmost are left alone.
+    let staleQuery = this.db
+      .selectFrom('groupUsers')
+      .innerJoin('groups', 'groups.id', 'groupUsers.groupId')
+      .select(['groupUsers.id', 'groupUsers.groupId'])
+      .where('groupUsers.userId', '=', userId)
+      .where('groups.workspaceId', '=', workspaceId)
+      .where('groups.isExternal', '=', true);
+
+    if (syncedGroupIds.size > 0) {
+      staleQuery = staleQuery.where(
+        'groupUsers.groupId',
+        'not in',
+        Array.from(syncedGroupIds),
+      );
+    }
+
+    const staleMemberships = await staleQuery.execute();
+    if (staleMemberships.length > 0) {
+      await this.db
+        .deleteFrom('groupUsers')
+        .where(
+          'id',
+          'in',
+          staleMemberships.map((row) => row.id),
+        )
+        .execute();
     }
   }
 }

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -14,6 +15,15 @@ import {
   WorkspaceCaslAction,
   WorkspaceCaslSubject,
 } from '../../core/casl/interfaces/workspace-ability.type';
+import {
+  AuditEvent,
+  AuditEventType,
+  AuditResource,
+} from '../../common/events/audit-events';
+import {
+  AUDIT_SERVICE,
+  IAuditService,
+} from '../../integrations/audit/audit.service';
 import { toJsonb } from '../base/base.types';
 import {
   AnnouncementIdDto,
@@ -79,6 +89,7 @@ export class AnnouncementService {
   constructor(
     @InjectKysely() private readonly db: KyselyDB,
     private readonly workspaceAbility: WorkspaceAbilityFactory,
+    @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
   ) {}
 
   async list(dto: ListAnnouncementsDto, user: User, workspace: Workspace) {
@@ -256,6 +267,7 @@ export class AnnouncementService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
+    await this.logAudit(AuditEvent.ANNOUNCEMENT_CREATED, user, workspace, created);
     return serializeAnnouncement(created, now);
   }
 
@@ -348,6 +360,7 @@ export class AnnouncementService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
+    await this.logAudit(AuditEvent.ANNOUNCEMENT_UPDATED, user, workspace, updated);
     return serializeAnnouncement(updated, now);
   }
 
@@ -370,6 +383,7 @@ export class AnnouncementService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
+    await this.logAudit(AuditEvent.ANNOUNCEMENT_ARCHIVED, user, workspace, updated);
     return serializeAnnouncement(updated, now);
   }
 
@@ -418,6 +432,12 @@ export class AnnouncementService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
+    await this.logAudit(
+      AuditEvent.ANNOUNCEMENT_UNARCHIVED,
+      user,
+      workspace,
+      updated,
+    );
     return serializeAnnouncement(updated, now);
   }
 
@@ -427,10 +447,46 @@ export class AnnouncementService {
       dto.announcementId,
       workspace.id,
     );
+
+    // Only an archived announcement can be removed for good.
+    if (!existing.archivedAt) {
+      throw new BadRequestException(
+        'Archive the announcement before deleting it',
+      );
+    }
+
     await this.db
       .deleteFrom('announcements')
       .where('id', '=', existing.id)
       .execute();
+
+    await this.logAudit(
+      AuditEvent.ANNOUNCEMENT_DELETED,
+      user,
+      workspace,
+      existing,
+    );
+  }
+
+  private async logAudit(
+    event: AuditEventType,
+    user: User,
+    workspace: Workspace,
+    announcement: { id: string; title: string },
+  ): Promise<void> {
+    try {
+      await this.auditService.logWithContext(
+        {
+          event,
+          resourceType: AuditResource.ANNOUNCEMENT,
+          resourceId: announcement.id,
+          metadata: { title: announcement.title },
+        },
+        { workspaceId: workspace.id, actorId: user.id, actorType: 'user' },
+      );
+    } catch {
+      // An audit failure never blocks the change itself.
+    }
   }
 
   private assertAdmin(user: User, workspace: Workspace) {

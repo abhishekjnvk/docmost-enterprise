@@ -2,9 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { BaseProperties } from '@docmost/db/types/db';
 import { Expression, Selectable, sql, SqlBool } from 'kysely';
 import {
+  isValidTimeZone,
+  resolveOperand,
+  toInstantBounds,
+  todayIn,
+} from '@docmost/base-formula';
+import {
   FilterCondition,
   FilterGroup,
   FilterNode,
+  MAX_RELATION_FILTER_IDS,
   ViewerDateContext,
 } from '../base.types';
 
@@ -14,86 +21,42 @@ function escapeLike(input: string): string {
   return input.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-function resolveRelativeDateBounds(
+/*
+ * Date operands are resolved by the shared formula engine so a filter and a
+ * formula agree on what "this week" or "one month ago" means. The viewer's
+ * time zone decides which instants a calendar day covers.
+ */
+function resolveDateBounds(
   value: unknown,
   viewer?: ViewerDateContext,
 ): { start: Date; end: Date } | null {
-  if (typeof value === 'string') {
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return null;
-    const start = new Date(parsed);
-    start.setUTCHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setUTCDate(end.getUTCDate() + 1);
-    return { start, end };
+  const zone =
+    viewer?.timeZone && isValidTimeZone(viewer.timeZone)
+      ? viewer.timeZone
+      : 'UTC';
+
+  let today: string;
+  try {
+    today = viewer?.today ?? todayIn(zone, new Date());
+  } catch {
+    return null;
   }
 
-  if (!value || typeof value !== 'object') return null;
-  const operand = value as Record<string, unknown>;
-
-  if (operand.mode === 'exact' && typeof operand.date === 'string') {
-    const start = new Date(`${operand.date.slice(0, 10)}T00:00:00.000Z`);
-    if (Number.isNaN(start.getTime())) return null;
-    const end = new Date(start);
-    end.setUTCDate(end.getUTCDate() + 1);
-    return { start, end };
+  let days;
+  try {
+    days = resolveOperand(value, today, viewer?.weekStart ?? 0);
+  } catch {
+    return null;
   }
+  if (!days) return null;
 
-  if (operand.mode === 'range') {
-    const preset = operand.preset;
-    const baseDay = viewer?.today ? new Date(`${viewer.today}T00:00:00.000Z`) : new Date();
-    baseDay.setUTCHours(0, 0, 0, 0);
-    const weekStart = viewer?.weekStart ?? 0;
-
-    if (preset === 'thisWeek' || preset === 'lastWeek' || preset === 'nextWeek') {
-      const diff = (baseDay.getUTCDay() - weekStart + 7) % 7;
-      const start = new Date(baseDay);
-      start.setUTCDate(start.getUTCDate() - diff);
-      if (preset === 'lastWeek') start.setUTCDate(start.getUTCDate() - 7);
-      if (preset === 'nextWeek') start.setUTCDate(start.getUTCDate() + 7);
-      const end = new Date(start);
-      end.setUTCDate(end.getUTCDate() + 7);
-      return { start, end };
-    }
-    if (preset === 'thisMonth' || preset === 'lastMonth' || preset === 'nextMonth') {
-      const offset = preset === 'lastMonth' ? -1 : preset === 'nextMonth' ? 1 : 0;
-      const start = new Date(Date.UTC(baseDay.getUTCFullYear(), baseDay.getUTCMonth() + offset, 1));
-      const end = new Date(Date.UTC(baseDay.getUTCFullYear(), baseDay.getUTCMonth() + offset + 1, 1));
-      return { start, end };
-    }
-    if (preset === 'past7Days') {
-      const start = new Date(baseDay);
-      start.setUTCDate(start.getUTCDate() - 7);
-      const end = new Date(baseDay);
-      end.setUTCDate(end.getUTCDate() + 1);
-      return { start, end };
-    }
-    if (preset === 'past30Days') {
-      const start = new Date(baseDay);
-      start.setUTCDate(start.getUTCDate() - 30);
-      const end = new Date(baseDay);
-      end.setUTCDate(end.getUTCDate() + 1);
-      return { start, end };
-    }
+  const bounds = toInstantBounds(days, zone);
+  const start = new Date(bounds.from);
+  const end = new Date(bounds.toExclusive);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return null;
   }
-
-  if (operand.mode === 'relative') {
-    const baseDay = viewer?.today ? new Date(`${viewer.today}T00:00:00.000Z`) : new Date();
-    baseDay.setUTCHours(0, 0, 0, 0);
-    const offset =
-      operand.preset === 'yesterday'
-        ? -1
-        : operand.preset === 'tomorrow'
-          ? 1
-          : 0;
-    const start = new Date(baseDay);
-    start.setUTCDate(start.getUTCDate() + offset);
-    const end = new Date(start);
-    end.setUTCDate(end.getUTCDate() + 1);
-    return { start, end };
-  }
-
-  return null;
+  return { start, end };
 }
 
 @Injectable()
@@ -176,11 +139,14 @@ export class BaseFilterService {
       if (cond.op === 'isNotEmpty') {
         return sql<SqlBool>`(${arrayExpr} IS NOT NULL AND ${arrayExpr} <> 'null'::jsonb AND jsonb_typeof(${arrayExpr}) = 'array' AND jsonb_array_length(${arrayExpr}) > 0)`;
       }
-      const targetValues = Array.isArray(cond.value)
+      let targetValues = Array.isArray(cond.value)
         ? cond.value.map((v) => String(v))
         : cond.value !== undefined && cond.value !== null
           ? [String(cond.value)]
           : [];
+      if (prop.type === 'relation' && targetValues.length > MAX_RELATION_FILTER_IDS) {
+        targetValues = targetValues.slice(0, MAX_RELATION_FILTER_IDS);
+      }
       if (targetValues.length === 0) return null;
 
       if (cond.op === 'any' || cond.op === 'eq') {
@@ -286,8 +252,10 @@ export class BaseFilterService {
     if (op === 'isEmpty') return sql<SqlBool>`${tsExpr} IS NULL`;
     if (op === 'isNotEmpty') return sql<SqlBool>`${tsExpr} IS NOT NULL`;
 
-    const bounds = resolveRelativeDateBounds(value, viewer);
-    if (!bounds) return null;
+    const bounds = resolveDateBounds(value, viewer);
+    // Fail closed: an operand we cannot resolve must not widen the view by
+    // silently dropping the condition.
+    if (!bounds) return sql<SqlBool>`false`;
 
     const startIso = bounds.start.toISOString();
     const endIso = bounds.end.toISOString();

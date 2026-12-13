@@ -3,6 +3,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { QueueJob, QueueName } from '../../../integrations/queue/constants';
 import { PageSearchService } from '../services/page-search.service';
+import { AttachmentSearchService } from '../services/attachment-search.service';
 
 @Processor(QueueName.SEARCH_QUEUE)
 export class SearchQueueProcessor
@@ -11,7 +12,10 @@ export class SearchQueueProcessor
 {
   private readonly logger = new Logger(SearchQueueProcessor.name);
 
-  constructor(private readonly pageSearchService: PageSearchService) {
+  constructor(
+    private readonly pageSearchService: PageSearchService,
+    private readonly attachmentSearchService: AttachmentSearchService,
+  ) {
     super();
   }
 
@@ -27,9 +31,45 @@ export class SearchQueueProcessor
       case QueueJob.PAGE_UPDATED:
       case QueueJob.PAGE_RESTORED:
       case QueueJob.SEARCH_INDEX_PAGE:
-      case QueueJob.SEARCH_INDEX_PAGES:
         await this.pageSearchService.indexPages(pageIds);
         break;
+
+      case QueueJob.SEARCH_INDEX_PAGES:
+        if (pageIds.length > 0) {
+          await this.pageSearchService.indexPages(pageIds);
+        } else if (job.data?.workspaceId) {
+          await this.pageSearchService.indexWorkspacePages(
+            job.data.workspaceId,
+          );
+        }
+        break;
+
+      case QueueJob.SEARCH_INDEX_ATTACHMENT:
+      case QueueJob.SEARCH_INDEX_ATTACHMENTS: {
+        const attachmentIds: string[] = Array.isArray(job.data?.attachmentIds)
+          ? job.data.attachmentIds
+          : job.data?.attachmentId
+            ? [job.data.attachmentId]
+            : [];
+        if (attachmentIds.length > 0) {
+          await this.attachmentSearchService.indexAttachments(attachmentIds);
+        } else if (job.data?.workspaceId) {
+          await this.attachmentSearchService.indexWorkspaceAttachments(
+            job.data.workspaceId,
+          );
+        }
+        break;
+      }
+
+      case QueueJob.SEARCH_REMOVE_ASSET: {
+        const attachmentIds: string[] = Array.isArray(job.data?.attachmentIds)
+          ? job.data.attachmentIds
+          : job.data?.attachmentId
+            ? [job.data.attachmentId]
+            : [];
+        await this.attachmentSearchService.removeAttachments(attachmentIds);
+        break;
+      }
 
       case QueueJob.PAGE_SOFT_DELETED:
       case QueueJob.PAGE_DELETED:

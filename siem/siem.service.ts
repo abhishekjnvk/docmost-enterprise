@@ -43,6 +43,18 @@ export const SIEM_MAX_DESTINATIONS_PER_WORKSPACE = 2;
 const MAX_CONSECUTIVE_FAILURES = 10;
 const BATCH_SIZE = 50;
 
+function stableJson(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>).sort(
+    ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+  );
+  return `{${entries
+    .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
+    .join(',')}}`;
+}
+
 @Injectable()
 export class SiemService {
   private readonly logger = new Logger(SiemService.name);
@@ -202,6 +214,20 @@ export class SiemService {
     const nextSecrets = dto.secrets
       ? { ...prevSecrets, ...dto.secrets }
       : prevSecrets;
+
+    // A changed connection is only trusted once it has delivered an event, the
+    // same rule the settings form applies before it lets you save. Values are
+    // compared canonically because stored jsonb reorders keys.
+    const connectionChanged =
+      (dto.config !== undefined &&
+        stableJson(dto.config) !== stableJson(existing.config)) ||
+      (dto.secrets !== undefined && Object.keys(dto.secrets).length > 0);
+
+    if (connectionChanged && !existing.lastDeliveredAt) {
+      throw new BadRequestException(
+        'Deliver a successful test event before changing this destination',
+      );
+    }
 
     const updated = await this.db
       .updateTable('siemDestinations')

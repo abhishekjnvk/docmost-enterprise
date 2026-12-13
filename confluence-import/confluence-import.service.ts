@@ -89,10 +89,10 @@ export class ConfluenceImportService {
     }
 
     if (pages.length === 0) {
-      this.logger.warn(
-        `No Confluence pages found in archive for fileTask ${fileTask.id}`,
+      // Reporting success would leave the user with an empty space and no hint.
+      throw new Error(
+        'No Confluence pages were found in the archive. Use the HTML or XML export from Confluence and try again.',
       );
-      return;
     }
 
     const byRelPath = new Map<string, ParsedConfluencePage>();

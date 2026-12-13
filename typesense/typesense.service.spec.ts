@@ -128,7 +128,15 @@ describe('TypesenseModule & PageSearchService', () => {
       removeByWorkspace: jest.fn(async () => undefined),
       flushAll: jest.fn(async () => undefined),
     };
-    const processor = new SearchQueueProcessor(pageSearchMock);
+    const attachmentSearchMock: any = {
+      indexAttachments: jest.fn(async () => undefined),
+      indexWorkspaceAttachments: jest.fn(async () => undefined),
+      removeAttachments: jest.fn(async () => undefined),
+    };
+    const processor = new SearchQueueProcessor(
+      pageSearchMock,
+      attachmentSearchMock,
+    );
 
     await processor.process({
       name: QueueJob.PAGE_UPDATED,
@@ -156,5 +164,17 @@ describe('TypesenseModule & PageSearchService', () => {
     expect(pageSearchMock.removeBySpace).toHaveBeenCalledWith('sp1');
     expect(pageSearchMock.removeByWorkspace).toHaveBeenCalledWith('w1');
     expect(pageSearchMock.flushAll).toHaveBeenCalledTimes(1);
+
+    await processor.process({
+      name: QueueJob.SEARCH_INDEX_ATTACHMENT,
+      data: { attachmentId: 'a1' },
+    } as any);
+    expect(attachmentSearchMock.indexAttachments).toHaveBeenCalledWith(['a1']);
+
+    await processor.process({
+      name: QueueJob.SEARCH_REMOVE_ASSET,
+      data: { attachmentId: 'a1' },
+    } as any);
+    expect(attachmentSearchMock.removeAttachments).toHaveBeenCalledWith(['a1']);
   });
 });

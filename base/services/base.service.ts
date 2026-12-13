@@ -7,7 +7,7 @@ import {
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { executeTx } from '@docmost/db/utils';
-import { BaseProperties, BaseViews } from '@docmost/db/types/db';
+import { BaseProperties, BaseRows, BaseViews } from '@docmost/db/types/db';
 import { Page, User, Workspace } from '@docmost/db/types/entity.types';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
 import { PagePermissionRepo } from '@docmost/db/repos/page/page-permission.repo';
@@ -16,6 +16,7 @@ import { executeWithCursorPagination } from '@docmost/db/pagination/cursor-pagin
 import { Selectable, sql } from 'kysely';
 import { generateJitteredKeyBetween } from 'fractional-indexing-jittered';
 import { stringify as csvStringify } from 'csv-stringify/sync';
+import { SelectQueryBuilder } from 'kysely';
 import { PageService } from '../../../core/page/services/page.service';
 import { PageAccessService } from '../../../core/page/page-access/page-access.service';
 import SpaceAbilityFactory from '../../../core/casl/abilities/space-ability.factory';
@@ -29,6 +30,7 @@ import {
 } from '../../../common/helpers/nanoid.utils';
 import {
   asJsonObject,
+  BASE_LIMITS,
   BasePropertyType,
   BaseTemplate,
   BaseViewType,
@@ -38,6 +40,7 @@ import {
   SerializedBaseProperty,
   SerializedBaseView,
   toJsonb,
+  ViewSortConfig,
   ViewerDateContext,
 } from '../base.types';
 import {
@@ -48,6 +51,12 @@ import {
   UpdateBaseDto,
 } from '../dto/base.dto';
 import { BaseFilterService } from './base-filter.service';
+
+/** Person values are resolved through this pseudo property key in CSV exports. */
+const PERSON_TITLE_KEY = '__person__';
+
+/** Safety cap on CSV exports; bases are documented for small datasets. */
+const CSV_ROW_LIMIT = 10000;
 
 export function serializeProperty(
   prop: Selectable<BaseProperties>,
@@ -606,7 +615,9 @@ export class BaseService {
     user: User,
   ): Promise<{ csv: string; fileName: string }> {
     const { page } = await this.getAuthorizedBasePage(dto.pageId, user);
-    const properties = await this.db
+    await this.pageAccessService.validateCanExport(page.spaceId, page.workspaceId);
+
+    const allProperties = await this.db
       .selectFrom('baseProperties')
       .selectAll()
       .where('pageId', '=', dto.pageId)
@@ -615,7 +626,15 @@ export class BaseService {
       .orderBy('id', 'asc')
       .execute();
 
-    const propMap = new Map(properties.map((p) => [p.id, p]));
+    const propMap = new Map(allProperties.map((p) => [p.id, p]));
+
+    // The export contains the view's visible columns, in their display order.
+    const visibleIds = (dto.propertyIds ?? []).filter((id) => propMap.has(id));
+    const properties =
+      visibleIds.length > 0
+        ? visibleIds.map((id) => propMap.get(id) as (typeof allProperties)[number])
+        : allProperties;
+
     const viewer: ViewerDateContext = {
       timeZone: dto.timeZone,
       weekStart: dto.weekStart,
@@ -638,11 +657,19 @@ export class BaseService {
       rowsQuery = rowsQuery.where(whereExpr);
     }
 
+    rowsQuery = this.applySorts(rowsQuery, dto.sorts, propMap);
+
     const rows = await rowsQuery
       .orderBy('position', (ob) => ob.collate('C').asc())
       .orderBy('id', 'asc')
-      .limit(5000)
+      .limit(CSV_ROW_LIMIT)
       .execute();
+
+    const relationTitles = await this.resolveRelationTitles(
+      properties,
+      rows,
+      user,
+    );
 
     const headers = properties.map((p) => p.name);
     const records = rows.map((row) => {
@@ -669,7 +696,24 @@ export class BaseService {
           }>;
           return val
             .map((id) => choices.find((c) => c.id === id)?.name ?? String(id))
-            .join(', ');
+            .join('; ');
+        }
+        if (prop.type === 'relation' && Array.isArray(val)) {
+          // Linked rows are exported by title, semicolon separated, and long
+          // lists end with "+N more" for the rows that were left out.
+          const titleFor = relationTitles.get(prop.id);
+          const titles = val
+            .map((id) => titleFor?.get(String(id)) ?? String(id))
+            .filter((title) => title !== '');
+          if (titles.length === 0) return '';
+          const shown = titles.slice(0, BASE_LIMITS.csvRelationTitles);
+          const hidden = titles.length - shown.length;
+          return hidden > 0 ? `${shown.join('; ')}; +${hidden} more` : shown.join('; ');
+        }
+        if (prop.type === 'person' && Array.isArray(val)) {
+          return val
+            .map((id) => relationTitles.get(PERSON_TITLE_KEY)?.get(String(id)) ?? String(id))
+            .join('; ');
         }
         if (typeof val === 'object') return JSON.stringify(val);
         return String(val);
@@ -680,4 +724,141 @@ export class BaseService {
     const safeTitle = (page.title || 'base').replace(/[^a-zA-Z0-9_-]/g, '_');
     return { csv, fileName: `${safeTitle}.csv` };
   }
+
+  /**
+   * Resolves the titles that CSV cells display for relation and person columns:
+   * a row's title is its primary property value, a person is shown by name.
+   */
+  private async resolveRelationTitles(
+    properties: Selectable<BaseProperties>[],
+    rows: Selectable<BaseRows>[],
+    user: User,
+  ): Promise<Map<string, Map<string, string>>> {
+    const result = new Map<string, Map<string, string>>();
+
+    const relationProps = properties.filter((p) => p.type === 'relation');
+    const personProps = properties.filter((p) => p.type === 'person');
+
+    if (relationProps.length > 0) {
+      for (const prop of relationProps) {
+        const targetBaseId = asJsonObject(prop.typeOptions).targetBaseId;
+        if (typeof targetBaseId !== 'string') continue;
+
+        const ids = new Set<string>();
+        for (const row of rows) {
+          const val = asJsonObject(row.cells)[prop.id];
+          if (!Array.isArray(val)) continue;
+          for (const id of val) if (typeof id === 'string') ids.add(id);
+        }
+        if (ids.size === 0) continue;
+
+        try {
+          await this.getAuthorizedBasePage(targetBaseId, user);
+        } catch {
+          continue;
+        }
+
+        const titleById = await this.rowTitles(targetBaseId, [...ids]);
+        result.set(prop.id, titleById);
+      }
+    }
+
+    if (personProps.length > 0) {
+      const ids = new Set<string>();
+      for (const row of rows) {
+        for (const prop of personProps) {
+          const val = asJsonObject(row.cells)[prop.id];
+          if (!Array.isArray(val)) continue;
+          for (const id of val) if (typeof id === 'string') ids.add(id);
+        }
+      }
+      if (ids.size > 0) {
+        const users = await this.db
+          .selectFrom('users')
+          .select(['id', 'name', 'email'])
+          .where('id', 'in', [...ids])
+          .execute();
+        const byId = new Map<string, string>();
+        for (const u of users) {
+          byId.set(u.id, u.name ?? u.email ?? u.id);
+        }
+        result.set(PERSON_TITLE_KEY, byId);
+      }
+    }
+
+    return result;
+  }
+
+  private async rowTitles(
+    pageId: string,
+    rowIds: string[],
+  ): Promise<Map<string, string>> {
+    const titles = new Map<string, string>();
+    if (rowIds.length === 0) return titles;
+
+    const primary = await this.db
+      .selectFrom('baseProperties')
+      .select(['id'])
+      .where('pageId', '=', pageId)
+      .where('deletedAt', 'is', null)
+      .where('isPrimary', '=', true)
+      .executeTakeFirst();
+
+    const rows = await this.db
+      .selectFrom('baseRows')
+      .select(['id', 'cells'])
+      .where('pageId', '=', pageId)
+      .where('deletedAt', 'is', null)
+      .where('id', 'in', rowIds)
+      .execute();
+
+    for (const row of rows) {
+      const cells = asJsonObject(row.cells);
+      const primaryValue = primary ? cells[primary.id] : undefined;
+      const fallback = Object.values(cells).find((v) => typeof v === 'string');
+      const title =
+        typeof primaryValue === 'string'
+          ? primaryValue
+          : typeof fallback === 'string'
+            ? fallback
+            : '';
+      titles.set(row.id, title);
+    }
+    return titles;
+  }
+
+  /**
+   * Applies view sort rules to a rows query, mirroring the row list.
+   */
+  private applySorts<T extends SelectQueryBuilder<any, any, any>>(
+    query: T,
+    sorts: ViewSortConfig[] | undefined,
+    propMap: Map<string, Selectable<BaseProperties>>,
+  ): T {
+    if (!sorts || sorts.length === 0) return query;
+    let ordered: any = query;
+    for (const sort of sorts.slice(0, BASE_LIMITS.sortRules)) {
+      const prop = propMap.get(sort.propertyId);
+      if (!prop) continue;
+      const dir = sort.direction === 'desc' ? 'desc' : 'asc';
+      if (prop.type === 'relation' || prop.type === 'page') continue;
+      if (prop.type === 'createdAt') {
+        ordered = ordered.orderBy('createdAt', dir);
+      } else if (prop.type === 'lastEditedAt') {
+        ordered = ordered.orderBy('updatedAt', dir);
+      } else if (prop.type === 'number') {
+        ordered = ordered.orderBy(
+          sql`base_cell_numeric(base_rows.cells, ${prop.id})`,
+          dir,
+        );
+      } else {
+        ordered = ordered.orderBy(
+          sql`base_cell_text(base_rows.cells, ${prop.id})`,
+          dir,
+        );
+      }
+    }
+    return ordered as T;
+  }
+
 }

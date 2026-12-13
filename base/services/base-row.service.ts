@@ -14,6 +14,7 @@ import {
   writeTimelineRangeToCells,
   type DependencyLink,
   type DependencyTaskRange,
+  type TimelineRange,
   type TimelineRangeSource,
 } from '@docmost/base-formula';
 import {
@@ -39,8 +40,47 @@ import {
   UpdateRowDto,
 } from '../dto/base.dto';
 import { BaseService } from './base.service';
+import { BaseCellService } from './base-cell.service';
 import { BaseFilterService } from './base-filter.service';
+import { BaseFormulaService } from './base-formula.service';
+import { BaseRelationService } from './base-relation.service';
 import { BaseWsService } from '../realtime/base-ws.service';
+
+// JSON.stringify keeps key order, and Postgres jsonb reorders object keys, so
+// cell comparisons must canonicalize before comparing.
+function canonicalJson(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>).sort(
+    ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+  );
+  return `{${entries
+    .map(([key, v]) => `${JSON.stringify(key)}:${canonicalJson(v)}`)
+    .join(',')}}`;
+}
+
+/**
+ * A drag that would move waiting tasks further than this is treated as a bad
+ * drag and refused, per the documented timeline behaviour.
+ */
+const MAX_DEPENDENCY_SHIFT_DAYS = 3650;
+
+function exceedsDependencyShiftLimit(
+  shifts: Map<string, TimelineRange>,
+  ranges: ReadonlyMap<string, DependencyTaskRange | null>,
+): boolean {
+  for (const [rowId, shifted] of shifts) {
+    const original = ranges.get(rowId);
+    if (!original) continue;
+    if (
+      Math.abs(shifted.startDay - original.startDay) > MAX_DEPENDENCY_SHIFT_DAYS
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function serializeRow(row: Selectable<BaseRows>): SerializedBaseRow {
   return {
@@ -63,6 +103,9 @@ export class BaseRowService {
     private readonly baseService: BaseService,
     private readonly filterService: BaseFilterService,
     private readonly baseRealtime: BaseWsService,
+    private readonly cellService: BaseCellService,
+    private readonly formulaService: BaseFormulaService,
+    private readonly relationService: BaseRelationService,
   ) {}
 
   private async buildReferences(
@@ -412,7 +455,8 @@ export class BaseRowService {
         cells[prop.id] = defVal;
       }
     }
-    for (const [k, v] of Object.entries(dto.cells ?? {})) {
+    const incomingCells = this.cellService.sanitize(properties, dto.cells);
+    for (const [k, v] of Object.entries(incomingCells)) {
       if (v === null || v === undefined) {
         delete cells[k];
       } else {
@@ -433,7 +477,16 @@ export class BaseRowService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    const serialized = serializeRow(inserted);
+    const recomputed = await this.formulaService.recompute(dto.pageId, {
+      rowIds: [inserted.id],
+      silent: true,
+    });
+    const formulaCells = recomputed.updated[0]?.cells;
+
+    const serialized = {
+      ...serializeRow(inserted),
+      ...(formulaCells ? { cells: formulaCells } : {}),
+    };
     const references = await this.buildReferences([inserted], properties, user);
 
     this.baseRealtime.emitToBase(dto.pageId, {
@@ -462,8 +515,23 @@ export class BaseRowService {
       throw new NotFoundException('Row not found');
     }
 
+    const properties = await this.db
+      .selectFrom('baseProperties')
+      .selectAll()
+      .where('pageId', '=', dto.pageId)
+      .where('deletedAt', 'is', null)
+      .execute();
+
+    const cells = this.cellService.sanitize(properties, dto.cells);
+    const currentCells = asJsonObject(current.cells);
+    const afterCells: Record<string, unknown> = { ...currentCells };
+    for (const [k, v] of Object.entries(cells)) {
+      if (v === null || v === undefined) delete afterCells[k];
+      else afterCells[k] = v;
+    }
+
     const now = new Date();
-    const patchExpr = toJsonb(dto.cells ?? {});
+    const patchExpr = toJsonb(cells);
 
     const updated = await this.db
       .updateTable('baseRows')
@@ -478,12 +546,30 @@ export class BaseRowService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    const serialized = serializeRow(updated);
+    await this.relationService.applyCellChanges({
+      pageId: dto.pageId,
+      rowId: dto.rowId,
+      properties,
+      before: currentCells,
+      after: afterCells,
+      workspaceId: current.workspaceId,
+    });
+
+    const recomputed = await this.formulaService.recompute(dto.pageId, {
+      rowIds: [dto.rowId],
+      silent: true,
+    });
+    const formulaCells = recomputed.updated[0]?.cells;
+
+    const serialized = {
+      ...serializeRow(updated),
+      ...(formulaCells ? { cells: formulaCells } : {}),
+    };
     this.baseRealtime.emitToBase(dto.pageId, {
       operation: 'base:row:updated',
       pageId: dto.pageId,
       rowId: dto.rowId,
-      updatedCells: dto.cells ?? {},
+      updatedCells: cells,
       updatedAt: serialized.updatedAt,
       lastUpdatedById: user.id,
       requestId: dto.requestId ?? null,
@@ -547,6 +633,8 @@ export class BaseRowService {
       throw new NotFoundException('Row not found');
     }
 
+    await this.relationService.detachRows(dto.pageId, [dto.rowId]);
+
     this.baseRealtime.emitToBase(dto.pageId, {
       operation: 'base:row:deleted',
       pageId: dto.pageId,
@@ -566,6 +654,8 @@ export class BaseRowService {
       .where('id', 'in', dto.rowIds)
       .where('deletedAt', 'is', null)
       .execute();
+
+    await this.relationService.detachRows(dto.pageId, dto.rowIds);
 
     this.baseRealtime.emitToBase(dto.pageId, {
       operation: 'base:rows:deleted',
@@ -601,6 +691,8 @@ export class BaseRowService {
       .where('deletedAt', 'is', null)
       .execute();
     const propMap = new Map(properties.map((p) => [p.id, p]));
+
+    dto.cells = this.cellService.sanitize(properties, dto.cells);
 
     const movedRow = await this.db
       .selectFrom('baseRows')
@@ -640,6 +732,127 @@ export class BaseRowService {
     }
 
     const now = new Date();
+
+    // Pre-flight the dependency shift: a drag that would push waiting tasks an
+    // implausible distance is refused outright, so nothing changes.
+    const preflightShiftMode =
+      timelineConfig?.dependencyShift === 'keepGap'
+        ? 'keepGap'
+        : timelineConfig?.dependencyShift === 'none'
+          ? 'none'
+          : 'overlap';
+    const preflightStart = timelineConfig?.datePropertyId
+      ? propMap.get(timelineConfig.datePropertyId)
+      : undefined;
+    const preflightEnd = timelineConfig?.endPropertyId
+      ? propMap.get(timelineConfig.endPropertyId)
+      : undefined;
+    const preflightDep = timelineConfig?.dependencyPropertyId
+      ? propMap.get(timelineConfig.dependencyPropertyId)
+      : undefined;
+    const preflightRelationId = preflightDep
+      ? asJsonObject(preflightDep.typeOptions).relationId
+      : undefined;
+
+    if (
+      preflightShiftMode !== 'none' &&
+      preflightStart &&
+      preflightDep &&
+      typeof preflightRelationId === 'string'
+    ) {
+      const source: TimelineRangeSource = {
+        start: {
+          id: preflightStart.id,
+          type: preflightStart.type,
+          typeOptions: preflightStart.typeOptions,
+        },
+        ...(preflightEnd
+          ? {
+              end: {
+                id: preflightEnd.id,
+                type: preflightEnd.type,
+                typeOptions: preflightEnd.typeOptions,
+              },
+            }
+          : {}),
+      };
+      const beforeRange = readTimelineRangeFromValues(
+        currentCells[preflightStart.id],
+        preflightEnd ? currentCells[preflightEnd.id] : undefined,
+        source,
+        dto.timeZone,
+      );
+      const afterRange = readTimelineRangeFromValues(
+        patchedMovedCells[preflightStart.id],
+        preflightEnd ? patchedMovedCells[preflightEnd.id] : undefined,
+        source,
+        dto.timeZone,
+      );
+
+      if (
+        afterRange &&
+        canMoveWaitingTasks(preflightShiftMode, beforeRange, afterRange)
+      ) {
+        const rawLinks = await this.db
+          .selectFrom('baseRowLinks')
+          .select(['sourceRowId', 'targetRowId'])
+          .where('relationId', '=', preflightRelationId)
+          .execute();
+
+        if (rawLinks.length > 0) {
+          const allRows = await this.db
+            .selectFrom('baseRows')
+            .selectAll()
+            .where('pageId', '=', dto.pageId)
+            .where('deletedAt', 'is', null)
+            .execute();
+          const ranges = new Map<string, DependencyTaskRange | null>();
+          const wholeDayShift =
+            dateKindOfProperty(
+              preflightStart.type,
+              preflightStart.typeOptions,
+            ) === 'date';
+          for (const r of allRows) {
+            const c = asJsonObject(r.cells);
+            const range =
+              r.id === dto.rowId
+                ? afterRange
+                : readTimelineRangeFromValues(
+                    c[preflightStart.id],
+                    preflightEnd ? c[preflightEnd.id] : undefined,
+                    source,
+                    dto.timeZone,
+                  );
+            ranges.set(r.id, range ? { ...range, wholeDayShift } : null);
+          }
+
+          const plan = planDependencyShift({
+            movedId: dto.rowId,
+            before: beforeRange,
+            after: afterRange,
+            ranges,
+            links: rawLinks.map((l) => ({
+              blockerId: l.targetRowId,
+              waitingId: l.sourceRowId,
+            })),
+            mode: preflightShiftMode,
+          });
+
+          // Documented: a very large move is refused and nothing changes. The
+          // bound lives here so it does not depend on the planner package.
+          if (exceedsDependencyShiftLimit(plan.shifts, ranges)) {
+            return {
+              rows: [],
+              moved: 0,
+              loop: false,
+              refused: true,
+              updatedAt: now.toISOString(),
+            };
+          }
+        }
+      }
+    }
+
     const updatedMoved = await this.db
       .updateTable('baseRows')
       .set({
@@ -840,6 +1053,20 @@ export class BaseRowService {
       }
     }
 
+    const touchedRowIds = resultRows.map((row) => row.rowId);
+    const recomputed = await this.formulaService.recompute(dto.pageId, {
+      rowIds: touchedRowIds,
+      timeZone: dto.timeZone,
+      silent: true,
+    });
+    if (recomputed.updated.length > 0) {
+      const byId = new Map(recomputed.updated.map((u) => [u.rowId, u.cells]));
+      for (const row of resultRows) {
+        const cells = byId.get(row.rowId);
+        if (cells) row.cells = cells;
+      }
+    }
+
     return {
       rows: resultRows,
       moved: resultRows.length - 1,
@@ -873,8 +1100,8 @@ export class BaseRowService {
       const currentCells = asJsonObject(current.cells);
       const unchanged = Object.entries(item.after ?? {}).every(
         ([k, expected]) =>
-          JSON.stringify(currentCells[k] ?? null) ===
-          JSON.stringify(expected ?? null),
+          canonicalJson(currentCells[k] ?? null) ===
+          canonicalJson(expected ?? null),
       );
 
       if (!unchanged) {
