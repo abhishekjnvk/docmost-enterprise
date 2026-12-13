@@ -9,6 +9,7 @@ import { AuditModule } from './audit/audit.module';
 import { BaseModule } from './base/base.module';
 import { ConfluenceImportModule } from './confluence-import/confluence-import.module';
 import { CustomCssModule } from './custom-css/custom-css.module';
+import { FaviconModule } from './favicon/favicon.module';
 import { DocumentImportModule } from './document-import/document-import.module';
 import { DocxExportModule } from './docx-export/docx-export.module';
 import { McpModule } from './mcp/mcp.module';
@@ -54,6 +55,7 @@ import { TypesenseModule } from './typesense/typesense.module';
     PdfExportModule,
     PublicSpaceEeModule,
     CustomCssModule,
+    FaviconModule,
   ],
   exports: [
     AuditModule,
@@ -82,6 +84,7 @@ import { TypesenseModule } from './typesense/typesense.module';
     PdfExportModule,
     PublicSpaceEeModule,
     CustomCssModule,
+    FaviconModule,
   ],
 })
 export class EeModule {}

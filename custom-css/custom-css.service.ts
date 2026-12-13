@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
+import { FAVICON_PATH } from '../favicon/favicon.constants';
 
 /** Marks the injected tag so a second pass (or a cached shell) is not styled twice. */
 export const CUSTOM_CSS_STYLE_ID = 'ee-custom-css';
@@ -35,6 +36,35 @@ export const PUBLIC_COPY_PAGE_CSS = `
   display: none !important;
 }
 `.trim();
+
+/**
+ * Drops the workspace icon from the app header, leaving the workspace name and
+ * the switcher itself in place. `AppShell.Header` renders a `header` with
+ * Mantine's static class, and `CustomAvatar` renders an `Avatar`, so the pair is
+ * stable without touching the client.
+ */
+export const WORKSPACE_ICON_CSS = `
+header.mantine-AppShell-header .mantine-Avatar-root {
+  display: none !important;
+}
+`.trim();
+
+/** An icon that renders nothing, for operators who want no mark at all. */
+export const BLANK_FAVICON = '<link rel="icon" href="data:," />';
+
+/** The workspace or space icon, served by {@link FaviconController}. */
+export const WORKSPACE_FAVICON = `<link rel="icon" href="${FAVICON_PATH}" />`;
+
+export type FaviconMode = 'off' | 'blank' | 'workspace';
+
+/** `EE_FAVICON`: `workspace` (default), `blank`, or `off` to keep the shipped icons. */
+export function resolveFaviconMode(value?: string): FaviconMode {
+  const raw = (value ?? 'workspace').trim().toLowerCase();
+  if (DISABLED_VALUES.has(raw)) return 'off';
+  if (raw === 'blank' || raw === 'none' || raw === 'empty') return 'blank';
+  return 'workspace';
+}
+const FAVICON_LINK_RE = /<link[^>]*rel=["'](?:shortcut )?icon["'][^>]*>\s*/gi;
 
 /**
  * Dark shades 0 to 9, from text to the darkest surface, in a cool blue-slate.
@@ -173,6 +203,9 @@ ${DARK_SELECTOR} #root[data-document-entry]:empty {
  *
  * `EE_HIDE_BRANDING` (default on) adds {@link BRANDING_CSS},
  * `EE_HIDE_PUBLIC_COPY_PAGE` (default on) {@link PUBLIC_COPY_PAGE_CSS},
+ * `EE_HIDE_WORKSPACE_ICON` (default on) {@link WORKSPACE_ICON_CSS},
+ * `EE_FAVICON` (`workspace` by default) swaps the shell's icon links for the
+ * workspace or space icon, or `blank` for no mark at all,
  * `EE_LIGHT_THEME` (default on) {@link LIGHT_THEME_CSS},
  * `EE_DARK_PALETTE` sets the dark shades, and `EE_CUSTOM_CSS` appends raw CSS.
  * With all of them off no hook is registered.
@@ -185,7 +218,8 @@ export class CustomCssService implements OnModuleInit {
 
   onModuleInit(): void {
     const css = this.buildCss();
-    if (!css) return;
+    const faviconMode = resolveFaviconMode(process.env.EE_FAVICON);
+    if (!css && faviconMode === 'off') return;
 
     const app = this.httpAdapterHost.httpAdapter?.getInstance?.();
     if (!app?.addHook) {
@@ -193,11 +227,20 @@ export class CustomCssService implements OnModuleInit {
       return;
     }
 
-    const styleTag = `<style id="${CUSTOM_CSS_STYLE_ID}">${css}</style>`;
+    const faviconTag =
+      faviconMode === 'blank'
+        ? BLANK_FAVICON
+        : faviconMode === 'workspace'
+          ? WORKSPACE_FAVICON
+          : '';
+    const headFragment = `${faviconTag}${
+      css ? `<style id="${CUSTOM_CSS_STYLE_ID}">${css}</style>` : ''
+    }`;
+    const replacesFavicon = faviconMode !== 'off';
     app.addHook(
       'onSend',
       async (request: any, reply: any, payload: unknown) => {
-        return this.inject(request, reply, payload, styleTag);
+        return this.inject(request, reply, payload, headFragment, replacesFavicon);
       },
     );
     this.logger.log('Injecting EE custom CSS into served HTML');
@@ -208,6 +251,7 @@ export class CustomCssService implements OnModuleInit {
     const parts: string[] = [];
     if (this.isEnabled('EE_HIDE_BRANDING')) parts.push(BRANDING_CSS);
     if (this.isEnabled('EE_HIDE_PUBLIC_COPY_PAGE')) parts.push(PUBLIC_COPY_PAGE_CSS);
+    if (this.isEnabled('EE_HIDE_WORKSPACE_ICON')) parts.push(WORKSPACE_ICON_CSS);
     if (this.isEnabled('EE_LIGHT_THEME')) parts.push(LIGHT_THEME_CSS);
 
     const palette = this.resolveDarkPalette();
@@ -247,43 +291,45 @@ export class CustomCssService implements OnModuleInit {
     request: any,
     reply: any,
     payload: unknown,
-    styleTag: string,
+    headFragment: string,
+    hideFavicon: boolean,
   ): Promise<unknown> {
     const contentType = String(reply?.getHeader?.('content-type') ?? '');
     if (!contentType.includes('text/html')) return payload;
 
     const html = await this.payloadToHtml(payload);
 
-    // A HEAD request hands over an empty body while still reporting the length
-    // of the body its GET returns, so only the length moves.
+    // A HEAD request hands over an empty body, and the length it would return
+    // depends on how many favicon links the document has, so the stale length is
+    // dropped rather than wrong: no body is sent, so framing is unaffected.
     if (html === null || html === '') {
       const method = request?.raw?.method ?? request?.method;
       if (method === 'HEAD') {
-        this.addInjectedBytesToLength(reply, Buffer.byteLength(styleTag));
+        this.dropSourceLength(reply);
         this.dropSourceValidators(reply);
       }
       return payload;
     }
 
-    if (html.includes(CUSTOM_CSS_STYLE_ID)) return html;
+    const styled = html.includes(CUSTOM_CSS_STYLE_ID);
+    const hasFaviconLinks = FAVICON_LINK_RE.test(html);
+    FAVICON_LINK_RE.lastIndex = 0;
     if (!html.includes('</head>')) return html;
+    if (styled && !(hideFavicon && hasFaviconLinks)) return html;
 
-    const injected = html.replace('</head>', `${styleTag}</head>`);
+    const stripped = hideFavicon ? html.replace(FAVICON_LINK_RE, '') : html;
+    const injected = styled
+      ? stripped
+      : stripped.replace('</head>', `${headFragment}</head>`);
     reply.header?.('content-length', Buffer.byteLength(injected));
     this.dropSourceValidators(reply);
     return injected;
   }
 
-  /** The static handler writes the file size on both stores; keep them in step. */
-  private addInjectedBytesToLength(reply: any, injectedBytes: number): void {
-    const current =
-      reply?.getHeader?.('content-length') ??
-      reply?.raw?.getHeader?.('content-length');
-    const length = Number(current);
-    if (!Number.isFinite(length)) return;
-
-    reply.header?.('content-length', length + injectedBytes);
-    reply.raw?.setHeader?.('content-length', length + injectedBytes);
+  /** The static handler writes the file length on both stores. */
+  private dropSourceLength(reply: any): void {
+    reply.removeHeader?.('content-length');
+    reply.raw?.removeHeader?.('content-length');
   }
 
   /**

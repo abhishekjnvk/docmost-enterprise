@@ -39,7 +39,8 @@ This directory implements self-hosted Enterprise modules inside `apps/server/src
 | SIEM Streaming | `siem/` | `siem` |
 | Security, Retention, Export & Comment Controls | `security/` | `security:settings`, `retention`, `export:controls`, `comment:viewer` |
 | Public Space Appearance | `public-space-ee/` | `public-space:appearance` |
-| Custom CSS Injection | `custom-css/` | `EE_HIDE_BRANDING`, `EE_HIDE_PUBLIC_COPY_PAGE`, `EE_LIGHT_THEME`, `EE_DARK_PALETTE`, `EE_CUSTOM_CSS` |
+| Custom CSS Injection | `custom-css/` | `EE_HIDE_BRANDING`, `EE_HIDE_PUBLIC_COPY_PAGE`, `EE_HIDE_WORKSPACE_ICON`, `EE_FAVICON`, `EE_LIGHT_THEME`, `EE_DARK_PALETTE`, `EE_CUSTOM_CSS` |
+| Workspace Favicon | `favicon/` | `EE_FAVICON`, `EE_FAVICON_SPACE` |
 
 ---
 
@@ -130,6 +131,9 @@ pnpm --filter ./apps/server exec jest src/ee
 | --- | --- | --- |
 | `EE_HIDE_BRANDING` | `true` | Hides the "Powered by Docmost" footer on public spaces, the space directory and public forms. `false` / `0` / `off` disables it. |
 | `EE_HIDE_PUBLIC_COPY_PAGE` | `true` | Removes the "Copy page" button from public space and shared page headers. The code block's copy action is left alone. |
+| `EE_HIDE_WORKSPACE_ICON` | `true` | Hides the workspace icon in the app header; the workspace name and its switcher stay usable. |
+| `EE_FAVICON` | `workspace` | Swaps the shell's `rel="icon"` links for `/api/ee/favicon`, which redirects to an uploaded icon. `blank` serves an empty `data:,` icon, `off` keeps the shipped Docmost icons. The manifest link is untouched. |
+| `EE_FAVICON_SPACE` | — | Space slug to take the tab icon from. Without it the workspace icon wins, then the oldest space that has one. |
 | `EE_LIGHT_THEME` | `true` | Restates the light `--dds-*` tokens and the Mantine variables the client pins as literals: a lighter canvas, softer lines and gentler hovers. |
 | `EE_DARK_PALETTE` | built-in slate | Ten comma-separated hex shades for `--mantine-color-dark-0` … `dark-9`. Unset uses the built-in palette, `off` / `default` drops the dark rules. |
 | `EE_CUSTOM_CSS` | — | Raw CSS appended after the built-in rules. |
@@ -139,6 +143,14 @@ Both schemes are restated on `html:root[data-mantine-color-scheme="dark"|"light"
 Both schemes also set the editor's text hierarchy explicitly: body copy takes the softer step and headings the brighter one, so headings read as headings rather than only larger text. The fixed page header (`[data-page-header="true"]`) gets its own surface in dark and a hairline in light, via an inset shadow so the 45px header height is unchanged.
 
 The hook only reaches HTML that Nest serves itself, i.e. a built client under `apps/client/dist`. When the client is served by the Vite dev server or by an external host, that host's HTML is untouched and the injection has no effect.
+
+---
+
+## Workspace Favicon
+
+[custom-css/](file:///Users/abhishek/Desktop/docmost/apps/server/src/ee/custom-css/custom-css.service.ts) links the shell's icon to `/api/ee/favicon`, and [favicon/](file:///Users/abhishek/Desktop/docmost/apps/server/src/ee/favicon/favicon.controller.ts) answers it: it resolves the workspace from the request host, picks an uploaded icon and redirects to `/api/attachments/img/<type>/<file>`, or answers `204` when nothing is uploaded. The route is unguarded on purpose, since browsers fetch a favicon without a session.
+
+Resolution order: `EE_FAVICON_SPACE`'s space icon, then the workspace icon, then the oldest non-personal space that has an icon. Icons are served as uploaded, so a square image scales best into a tab.
 
 ---
 

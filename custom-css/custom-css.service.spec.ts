@@ -4,8 +4,11 @@ import {
   CUSTOM_CSS_STYLE_ID,
   CustomCssService,
   DEFAULT_DARK_PALETTE,
+  BLANK_FAVICON,
+  WORKSPACE_FAVICON,
   LIGHT_THEME_CSS,
   PUBLIC_COPY_PAGE_CSS,
+  WORKSPACE_ICON_CSS,
   darkPaletteCss,
 } from './custom-css.service';
 
@@ -51,6 +54,8 @@ describe('CustomCssService', () => {
   beforeEach(() => {
     delete process.env.EE_HIDE_BRANDING;
     delete process.env.EE_HIDE_PUBLIC_COPY_PAGE;
+    delete process.env.EE_HIDE_WORKSPACE_ICON;
+    delete process.env.EE_FAVICON;
     delete process.env.EE_LIGHT_THEME;
     delete process.env.EE_DARK_PALETTE;
     delete process.env.EE_CUSTOM_CSS;
@@ -72,12 +77,7 @@ describe('CustomCssService', () => {
     const result = await hooks.onSend({}, reply, html);
 
     expect(result).toBe(
-      `<html><head><title>Docmost</title><style id="${CUSTOM_CSS_STYLE_ID}">${[
-        BRANDING_CSS,
-        PUBLIC_COPY_PAGE_CSS,
-        LIGHT_THEME_CSS,
-        darkPaletteCss(DEFAULT_DARK_PALETTE),
-      ].join('\n')}</style></head><body></body></html>`,
+      `<html><head><title>Docmost</title>${WORKSPACE_FAVICON}<style id="${CUSTOM_CSS_STYLE_ID}">${service.buildCss()}</style></head><body></body></html>`,
     );
     expect(reply.headers['content-length']).toBe(Buffer.byteLength(result as string));
   });
@@ -130,18 +130,19 @@ describe('CustomCssService', () => {
     expect(reply.removeHeader).toHaveBeenCalledWith('last-modified');
   });
 
-  it('reports the injected length for a HEAD request', async () => {
+  it('drops the stale length on a HEAD request instead of reporting it', async () => {
     const { service, hooks } = buildService();
     service.onModuleInit();
 
     const reply = buildReply();
     reply.headers['content-length'] = 100;
+    reply.headers.etag = 'W/"abc"';
 
     // The static handler hands HEAD an empty body for the same document.
     await hooks.onSend({ raw: { method: 'HEAD' } }, reply, Readable.from([]));
 
-    const styleTag = `<style id="${CUSTOM_CSS_STYLE_ID}">${service.buildCss()}</style>`;
-    expect(reply.headers['content-length']).toBe(100 + Buffer.byteLength(styleTag));
+    expect(reply.headers['content-length']).toBeUndefined();
+    expect(reply.headers.etag).toBeUndefined();
   });
 
   it('adds operator CSS after the built-in rules', () => {
@@ -152,11 +153,59 @@ describe('CustomCssService', () => {
       [
         BRANDING_CSS,
         PUBLIC_COPY_PAGE_CSS,
+        WORKSPACE_ICON_CSS,
         LIGHT_THEME_CSS,
         darkPaletteCss(DEFAULT_DARK_PALETTE),
         '.whatever { color: red; }',
       ].join('\n'),
     );
+  });
+
+  it('swaps the shell favicon links for the workspace icon and leaves the manifest', async () => {
+    const { service, hooks } = buildService();
+    service.onModuleInit();
+
+    const html =
+      '<html><head><link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />' +
+      '<link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png" />' +
+      '<link rel="manifest" href="/manifest.json" /></head><body></body></html>';
+    const result = (await hooks.onSend({}, buildReply(), html)) as string;
+
+    expect(result).not.toContain('favicon-32x32.png');
+    expect(result).not.toContain('favicon-16x16.png');
+    expect(result).toContain(WORKSPACE_FAVICON);
+    expect(result).toContain('<link rel="manifest" href="/manifest.json" />');
+  });
+
+  it('keeps the favicon links when the swap is disabled', async () => {
+    process.env.EE_FAVICON = 'off';
+
+    const { service, hooks } = buildService();
+    service.onModuleInit();
+
+    const html = '<html><head><link rel="icon" href="/icons/favicon-32x32.png" /></head><body></body></html>';
+    const result = (await hooks.onSend({}, buildReply(), html)) as string;
+
+    expect(result).toContain('/icons/favicon-32x32.png');
+    expect(result).not.toContain('data:,');
+  });
+
+  it('serves a blank icon in blank mode and the route in workspace mode', async () => {
+    process.env.EE_FAVICON = 'blank';
+    const blank = buildService();
+    blank.service.onModuleInit();
+    const blankHtml = '<html><head><link rel="icon" href="/icons/favicon-32x32.png" /></head></html>';
+    const blankResult = (await blank.hooks.onSend({}, buildReply(), blankHtml)) as string;
+    expect(blankResult).toContain(BLANK_FAVICON);
+    expect(blankResult).not.toContain('/api/ee/favicon');
+
+    delete process.env.EE_FAVICON;
+    expect(WORKSPACE_FAVICON).toContain('href="/api/ee/favicon"');
+  });
+
+  it('hides the header workspace icon but keeps the switcher', () => {
+    expect(WORKSPACE_ICON_CSS).toContain('header.mantine-AppShell-header .mantine-Avatar-root');
+    expect(WORKSPACE_ICON_CSS).not.toContain('UnstyledButton');
   });
 
   it('hides only the public "Copy page" button, not the code block copy action', () => {
@@ -208,6 +257,7 @@ describe('CustomCssService', () => {
     process.env.EE_DARK_PALETTE = 'off';
     process.env.EE_LIGHT_THEME = 'false';
     process.env.EE_HIDE_PUBLIC_COPY_PAGE = 'false';
+    process.env.EE_HIDE_WORKSPACE_ICON = 'false';
 
     const { service } = buildService();
     expect(service.buildCss()).toBe(BRANDING_CSS);
@@ -216,6 +266,8 @@ describe('CustomCssService', () => {
   it('registers no hook when there is nothing to inject', () => {
     process.env.EE_HIDE_BRANDING = 'off';
     process.env.EE_HIDE_PUBLIC_COPY_PAGE = 'off';
+    process.env.EE_HIDE_WORKSPACE_ICON = 'off';
+    process.env.EE_FAVICON = 'off';
     process.env.EE_LIGHT_THEME = 'off';
     process.env.EE_DARK_PALETTE = 'off';
 
