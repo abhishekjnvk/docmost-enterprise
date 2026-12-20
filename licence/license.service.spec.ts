@@ -1,0 +1,99 @@
+import { Test } from '@nestjs/testing';
+import { Feature } from '../../common/features';
+import { LicenseCheckService } from '../../integrations/environment/license-check.service';
+import { LicenceModule } from './licence.module';
+import { LicenseService } from './license.service';
+import { getLocalEnterpriseFeatures } from './feature-registry';
+
+describe('LicenseService', () => {
+  const service = new LicenseService();
+
+  it('accepts any license key for self-hosted use', () => {
+    expect(service.isValidEELicense()).toBe(true);
+    expect(service.isValidEELicense('anything')).toBe(true);
+  });
+
+  it('enables every locally implemented feature', () => {
+    for (const feature of getLocalEnterpriseFeatures()) {
+      expect(service.hasFeature(undefined, feature)).toBe(true);
+    }
+    expect(service.hasFeature(undefined, Feature.PAGE_VERIFICATION)).toBe(true);
+    expect(service.hasFeature(undefined, Feature.TEMPLATES)).toBe(true);
+  });
+
+  it('rejects features this build does not implement', () => {
+    expect(service.hasFeature(undefined, 'feature:not-implemented')).toBe(
+      false,
+    );
+  });
+
+  it('reports the same feature list it gates on', () => {
+    const features = service.getFeatures();
+    expect(features.length).toBeGreaterThan(0);
+    for (const feature of features) {
+      expect(service.hasFeature(undefined, feature)).toBe(true);
+    }
+  });
+
+  it('never imposes seats or a paid tier', () => {
+    expect(service.getHardSeatLimit()).toBeNull();
+    expect(service.getLicenseType()).toBeNull();
+  });
+
+  it('resolves refreshSeatUsage without doing remote work', async () => {
+    await expect(service.refreshSeatUsage()).resolves.toBeUndefined();
+  });
+
+  describe('through the core LicenseCheckService resolver', () => {
+    const moduleRef = { get: () => service };
+    const environment = { isCloud: () => false } as any;
+    const licenseCheck = new LicenseCheckService(moduleRef as any, environment);
+    it('lets core feature gates pass for shipped EE features', () => {
+      expect(
+        licenseCheck.hasFeature(undefined, Feature.PAGE_VERIFICATION, 'free'),
+      ).toBe(true);
+      expect(licenseCheck.hasFeature(undefined, Feature.SCIM, 'free')).toBe(
+        true,
+      );
+      expect(
+        licenseCheck.hasFeature(undefined, Feature.SECURITY_SETTINGS, 'free'),
+      ).toBe(true);
+    });
+
+    it('exposes the feature list to entitlements and public sharing', () => {
+      expect(licenseCheck.resolveFeatures(undefined, 'free')).toEqual(
+        getLocalEnterpriseFeatures(),
+      );
+    });
+
+    it('keeps the free tier and open seats', () => {
+      expect(licenseCheck.resolveTier(undefined, 'free')).toBe('free');
+      expect(licenseCheck.getHardSeatLimit(undefined)).toBeNull();
+    });
+  });
+
+  describe('when wired into the Nest container', () => {
+    it('resolves LicenseService through the dynamic require used by core', async () => {
+      const module = await Test.createTestingModule({
+        imports: [LicenceModule],
+      }).compile();
+
+      const licenseCheck = new LicenseCheckService(
+        module as any,
+        {
+          isCloud: () => false,
+        } as any,
+      );
+
+      expect(
+        licenseCheck.hasFeature(undefined, Feature.PAGE_VERIFICATION),
+      ).toBe(true);
+      expect(licenseCheck.hasFeature(undefined, Feature.EXPORT_CONTROLS)).toBe(
+        true,
+      );
+      expect(module.get(LicenseService)).toBeInstanceOf(LicenseService);
+
+      await module.close();
+    });
+  });
+});

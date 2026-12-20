@@ -381,6 +381,54 @@ export class TemplateService {
     } as any);
   }
 
+  /**
+   * Resolves a template the given user is allowed to edit, without loading its
+   * content. Used by core attachment uploads when they target a template
+   * instead of a page (`AttachmentController.findEditableTemplate`).
+   */
+  async findEditableTemplate(
+    templateId: string,
+    user: User,
+    workspace: Workspace,
+  ): Promise<Template> {
+    const template = await this.templateRepo.findById(
+      templateId,
+      workspace.id,
+    );
+
+    if (
+      !template ||
+      template.deletedAt ||
+      template.workspaceId !== workspace.id
+    ) {
+      throw new NotFoundException('Template not found');
+    }
+
+    if (template.spaceId) {
+      const ability = await this.spaceAbility.createForUser(
+        user,
+        template.spaceId,
+      );
+      if (ability.cannot(SpaceCaslAction.Read, SpaceCaslSubject.Page)) {
+        throw new NotFoundException('Template not found');
+      }
+    }
+
+    const canEdit = await this.canEditTemplate(
+      template,
+      user,
+      this.isWorkspaceAdmin(user, workspace),
+      this.isMemberTemplatesAllowed(workspace),
+      new Map(),
+    );
+
+    if (!canEdit) {
+      throw new ForbiddenException();
+    }
+
+    return template;
+  }
+
   private isWorkspaceAdmin(user: User, workspace: Workspace): boolean {
     const ability = this.workspaceAbility.createForUser(user, workspace);
     return ability.can(WorkspaceCaslAction.Manage, WorkspaceCaslSubject.Settings);
