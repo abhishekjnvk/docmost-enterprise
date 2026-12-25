@@ -7,6 +7,7 @@ import { BasePropertyService } from './services/base-property.service';
 import { BaseViewService } from './services/base-view.service';
 import { BaseRowService } from './services/base-row.service';
 import { BaseCsvImportService } from './services/base-csv-import.service';
+import { BasePasteService } from './services/base-paste.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
 describe('BaseController (ValidationPipe & Kanban routes)', () => {
@@ -43,6 +44,14 @@ describe('BaseController (ValidationPipe & Kanban routes)', () => {
         {
           provide: BaseCsvImportService,
           useValue: { enqueue: jest.fn(async () => ({ id: 'task-1' })) },
+        },
+        {
+          provide: BasePasteService,
+          useValue: {
+            paste: jest.fn(async () => ({ rows: [], properties: [] })),
+            bulkUpdate: jest.fn(async () => ({ rows: [] })),
+            duplicate: jest.fn(async () => ({ rows: [] })),
+          },
         },
       ],
     })

@@ -11,9 +11,6 @@ import {
   WORKSPACE_ICON_CSS,
   darkPaletteCss,
 } from './custom-css.service';
-import { BOARD_CSS } from './board-css';
-import { CALENDAR_CSS } from './calendar-css';
-import { TIMELINE_CSS } from './timeline-css';
 
 type Hook = (
   request: any,
@@ -60,9 +57,6 @@ describe('CustomCssService', () => {
     delete process.env.EE_HIDE_WORKSPACE_ICON;
     delete process.env.EE_FAVICON;
     delete process.env.EE_LIGHT_THEME;
-    delete process.env.EE_TIMELINE_BARS;
-    delete process.env.EE_BOARD_CARDS;
-    delete process.env.EE_CALENDAR_GRID;
     delete process.env.EE_DARK_PALETTE;
     delete process.env.EE_CUSTOM_CSS;
   });
@@ -161,9 +155,6 @@ describe('CustomCssService', () => {
         PUBLIC_COPY_PAGE_CSS,
         WORKSPACE_ICON_CSS,
         LIGHT_THEME_CSS,
-        TIMELINE_CSS,
-        BOARD_CSS,
-        CALENDAR_CSS,
         darkPaletteCss(DEFAULT_DARK_PALETTE),
         '.whatever { color: red; }',
       ].join('\n'),
@@ -265,109 +256,11 @@ describe('CustomCssService', () => {
   it('drops the theme rules when they are turned off', () => {
     process.env.EE_DARK_PALETTE = 'off';
     process.env.EE_LIGHT_THEME = 'false';
-    process.env.EE_TIMELINE_BARS = 'false';
-    process.env.EE_BOARD_CARDS = 'false';
-    process.env.EE_CALENDAR_GRID = 'false';
     process.env.EE_HIDE_PUBLIC_COPY_PAGE = 'false';
     process.env.EE_HIDE_WORKSPACE_ICON = 'false';
 
     const { service } = buildService();
     expect(service.buildCss()).toBe(BRANDING_CSS);
-  });
-
-  it('keeps timeline labels inside their bar and leaves the date edges alone', () => {
-    // Paint only: the handles and dependency dots stay positioned from the date span.
-    expect(TIMELINE_CSS).toContain('html [data-timeline-bar] {');
-    expect(TIMELINE_CSS).toContain('--timeline-bar-height: 32px;');
-    expect(TIMELINE_CSS).toContain('min-width: max-content;');
-    expect(TIMELINE_CSS).toContain('max-width: 100%;');
-    // `barLabel_` and `barLabelLayer_` are separate selectors: a hashed layer
-    // class name does not contain the label substring.
-    expect(TIMELINE_CSS).toContain('html [data-timeline-bar] [class*="barLabelLayer_"] {');
-    expect(TIMELINE_CSS).toContain('html [data-timeline-bar] [class*="barLabel_"] {');
-    expect('barLabelLayer_l1plc_714').not.toContain('barLabel_');
-    const layerRule = TIMELINE_CSS.split('barLabelLayer_"] {')[1].split('}')[0];
-    const labelRule = TIMELINE_CSS.split('barLabel_"] {')[1].split('}')[0];
-    // The layer joins the bar's flow and clips to it...
-    expect(layerRule).toContain('position: static;');
-    expect(layerRule).toContain('overflow: clip;');
-    // ...while the label keeps the client's sticky pin, so a bar scrolled past
-    // its start still shows its label.
-    expect(labelRule).toContain('gap: 12px;');
-    expect(labelRule).not.toContain('position:');
-    expect(TIMELINE_CSS).not.toContain('barHandle');
-    expect(TIMELINE_CSS).not.toContain('linkDot');
-
-    expect(buildService().service.buildCss()).toContain(TIMELINE_CSS);
-  });
-
-  it('drops the timeline rules when they are turned off', () => {
-    process.env.EE_TIMELINE_BARS = 'false';
-
-    expect(buildService().service.buildCss()).not.toContain('[data-timeline-bar]');
-  });
-
-  it('tightens the board card without touching the field row alignment', () => {
-    // The card is matched by `card_`, which none of its siblings spell.
-    expect(BOARD_CSS).toContain('html [class*="card_"] {');
-    expect(BOARD_CSS).toContain('gap: 6px;');
-    expect(BOARD_CSS).toContain('border-radius: 10px;');
-    expect('_cardList_1k2kg_94').not.toContain('card_');
-    expect('_cardTitle_1k2kg_131').not.toContain('card_');
-    expect('_cardField_1k2kg_142').not.toContain('card_');
-    expect('_cardDragging_1k2kg_7').not.toContain('card_');
-    // The title leads, and the plain values read quieter than the chips.
-    expect(BOARD_CSS).toContain('font-weight: 600;');
-    expect(BOARD_CSS).toContain('[class*="cardField_"]');
-    // The negative inline margin the client uses to line a chip up with the
-    // title is left alone; restating the padding would shift every chip.
-    expect(BOARD_CSS).not.toContain('margin-inline');
-    expect(BOARD_CSS).not.toContain('padding-inline');
-    // `column_` does not match `columnHeader_` or `columnTitleButton_`.
-    expect(BOARD_CSS).toContain('html [class*="column_"] {');
-    expect('_columnHeader_1k2kg_47').not.toContain('column_');
-    expect('_columnTitleButton_1k2kg_79').not.toContain('column_');
-
-    expect(buildService().service.buildCss()).toContain(BOARD_CSS);
-  });
-
-  it('drops the board rules when they are turned off', () => {
-    process.env.EE_BOARD_CARDS = 'false';
-
-    expect(buildService().service.buildCss()).not.toContain('[class*="card_"]');
-  });
-
-  it('frames the month grid and leaves the cell geometry to the library', () => {
-    // The library places every cell and event from percentages, so offsets and
-    // cell heights are left exactly as they are.
-    expect(CALENDAR_CSS).not.toContain('position:');
-    expect(CALENDAR_CSS).not.toContain('height: calc');
-    expect(CALENDAR_CSS).not.toContain('top:');
-    // Only paint, and the chip radius, are restated.
-    expect(CALENDAR_CSS).toContain('html .mantine-MonthView-monthView {');
-    expect(CALENDAR_CSS).toContain('border-radius: 12px;');
-    expect(CALENDAR_CSS).toContain('--event-radius: 6px;');
-    expect(CALENDAR_CSS).toContain('text-transform: uppercase;');
-    expect(CALENDAR_CSS).toContain("[data-weekend='true']");
-    expect(CALENDAR_CSS).toContain("[data-outside='true']");
-    // The today cell is the one holding the filled day number.
-    expect(CALENDAR_CSS).toContain(
-      ':has(.mantine-MonthView-monthViewDayLabel[data-today])',
-    );
-    // A colour bar on the leading edge is what tells two records apart.
-    expect(CALENDAR_CSS).toContain('border-inline-start: 3px solid var(--event-color);');
-    // One rule set serves both colour schemes.
-    expect(CALENDAR_CSS).toContain('light-dark(');
-
-    expect(buildService().service.buildCss()).toContain(CALENDAR_CSS);
-  });
-
-  it('drops the calendar rules when they are turned off', () => {
-    process.env.EE_CALENDAR_GRID = 'false';
-
-    expect(buildService().service.buildCss()).not.toContain(
-      '.mantine-MonthView-monthView',
-    );
   });
 
   it('registers no hook when there is nothing to inject', () => {
@@ -376,9 +269,6 @@ describe('CustomCssService', () => {
     process.env.EE_HIDE_WORKSPACE_ICON = 'off';
     process.env.EE_FAVICON = 'off';
     process.env.EE_LIGHT_THEME = 'off';
-    process.env.EE_TIMELINE_BARS = 'off';
-    process.env.EE_BOARD_CARDS = 'off';
-    process.env.EE_CALENDAR_GRID = 'off';
     process.env.EE_DARK_PALETTE = 'off';
 
     const { service, app } = buildService();

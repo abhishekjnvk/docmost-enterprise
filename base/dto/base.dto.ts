@@ -1,6 +1,8 @@
 import {
   ArrayMaxSize,
+  ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -483,6 +485,92 @@ export class UndoRescheduleDto {
   @ValidateNested({ each: true })
   @Type(() => UndoRescheduleRowItemDto)
   rows: UndoRescheduleRowItemDto[];
+
+  @IsOptional()
+  @IsString()
+  requestId?: string;
+}
+
+
+export class BulkUpdateRowItemDto {
+  @IsUUID()
+  rowId: string;
+
+  @IsObject()
+  cells: Record<string, unknown>;
+}
+
+export class BulkUpdateRowsDto {
+  @IsUUID()
+  pageId: string;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => BulkUpdateRowItemDto)
+  rows: BulkUpdateRowItemDto[];
+
+  @IsOptional()
+  @IsString()
+  requestId?: string;
+}
+
+export class DuplicateRowsDto {
+  @IsUUID()
+  pageId: string;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsUUID('all', { each: true })
+  rowIds: string[];
+
+  @IsOptional()
+  @IsString()
+  requestId?: string;
+}
+
+/**
+ * A block pasted from a spreadsheet or another document, one string per cell.
+ * The first row names the columns unless `hasHeader` is false.
+ */
+export class PasteDto {
+  @IsUUID()
+  pageId: string;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  matrix: string[][];
+
+  @IsOptional()
+  @IsBoolean()
+  hasHeader?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  createProperties?: boolean;
+
+  @IsOptional()
+  @IsUUID()
+  anchorRowId?: string;
+
+  /** Property ids are nanoids, not UUIDs. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  anchorPropertyId?: string;
+
+  /** The rows a pasted block fills, in view order, before it adds new ones. */
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true })
+  targetRowIds?: string[];
+
+  /** The properties the pasted columns map onto, in order. */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  targetPropertyIds?: string[];
 
   @IsOptional()
   @IsString()

@@ -14,6 +14,7 @@ import { BaseFormulaService } from './services/base-formula.service';
 import { BaseRelationService } from './services/base-relation.service';
 import { BaseConversionService } from './services/base-conversion.service';
 import { BaseCsvImportService } from './services/base-csv-import.service';
+import { BasePasteService } from './services/base-paste.service';
 import { BaseFormulaRefreshService } from './services/base-formula-refresh.service';
 import { BaseQueueProcessor } from './processors/base-queue.processor';
 import { BaseWsService } from './realtime/base-ws.service';
@@ -36,6 +37,7 @@ import { LocalBasesEntitlementInterceptor } from './interceptors/local-bases-ent
     BaseRelationService,
     BaseConversionService,
     BaseCsvImportService,
+    BasePasteService,
     BaseFormulaRefreshService,
     BaseQueueProcessor,
     BaseWsService,

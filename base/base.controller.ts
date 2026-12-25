@@ -37,6 +37,9 @@ import {
   ReorderRowDto,
   RescheduleRowDto,
   RowInfoDto,
+  BulkUpdateRowsDto,
+  DuplicateRowsDto,
+  PasteDto,
   UndoRescheduleDto,
   UpdateBaseDto,
   UpdatePropertyDto,
@@ -48,6 +51,7 @@ import { BasePropertyService } from './services/base-property.service';
 import { BaseViewService } from './services/base-view.service';
 import { BaseRowService } from './services/base-row.service';
 import { BaseCsvImportService } from './services/base-csv-import.service';
+import { BasePasteService } from './services/base-paste.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('bases')
@@ -58,6 +62,7 @@ export class BaseController {
     private readonly viewService: BaseViewService,
     private readonly rowService: BaseRowService,
     private readonly csvImportService: BaseCsvImportService,
+    private readonly pasteService: BasePasteService,
   ) {}
 
   @HttpCode(HttpStatus.OK)
@@ -272,5 +277,28 @@ export class BaseController {
   @Post('rows/delete-many')
   async deleteManyRows(@Body() dto: DeleteRowsDto, @AuthUser() user: User) {
     await this.rowService.deleteMany(dto, user);
+  }
+
+  /** Writes a pasted grid: new columns and choices, then rows, in one go. */
+  @HttpCode(HttpStatus.OK)
+  @Post('paste')
+  async paste(@Body() dto: PasteDto, @AuthUser() user: User) {
+    return this.pasteService.paste(dto, user);
+  }
+
+  /** Patches many rows at once, for a selection edited together. */
+  @HttpCode(HttpStatus.OK)
+  @Post('rows/bulk-update')
+  async bulkUpdateRows(
+    @Body() dto: BulkUpdateRowsDto,
+    @AuthUser() user: User,
+  ) {
+    return this.pasteService.bulkUpdate(dto, user);
+  }
+
+  /** Copies rows, cells and all, each copy sitting below its original. */
+  @Post('rows/duplicate')
+  async duplicateRows(@Body() dto: DuplicateRowsDto, @AuthUser() user: User) {
+    return this.pasteService.duplicate(dto, user);
   }
 }
