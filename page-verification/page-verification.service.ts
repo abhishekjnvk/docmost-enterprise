@@ -1133,7 +1133,7 @@ export class PageVerificationService {
   private async emitVerificationUpdated(spaceId: string, pageId: string) {
     if (!this.wsService) return;
     try {
-      await this.wsService.emitCommentEvent(spaceId, pageId, {
+      await this.wsService.emitToSpace(spaceId, {
         operation: 'verificationUpdated',
         pageId,
       });

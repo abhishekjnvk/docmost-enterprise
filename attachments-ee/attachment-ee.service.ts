@@ -28,9 +28,7 @@ import {
 } from '../../core/casl/interfaces/space-ability.type';
 import { SearchDTO } from '../../core/search/dto/search.dto';
 import { AttachmentSearchService } from '../typesense/services/attachment-search.service';
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const tsquery = require('pg-tsquery')();
+import { toTsQuery } from './tsquery';
 
 const PLAIN_TEXT_EXTENSIONS = new Set([
   '.txt',
@@ -247,7 +245,7 @@ export class AttachmentEeService {
       );
     }
 
-    const parsedTsQuery = query ? tsquery(query + '*') : '';
+    const parsedTsQuery = query ? toTsQuery(query + '*') : '';
     const escapedLike = query.replace(/[\\%_]/g, '\\$&');
     const titleOnly = searchParams.titleOnly === true;
 

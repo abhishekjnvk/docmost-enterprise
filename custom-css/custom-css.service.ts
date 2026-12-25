@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { FAVICON_PATH } from '../favicon/favicon.constants';
+import { BOARD_CSS } from './board-css';
+import { CALENDAR_CSS } from './calendar-css';
+import { TIMELINE_CSS } from './timeline-css';
 
 /** Marks the injected tag so a second pass (or a cached shell) is not styled twice. */
 export const CUSTOM_CSS_STYLE_ID = 'ee-custom-css';
@@ -207,6 +210,9 @@ ${DARK_SELECTOR} #root[data-document-entry]:empty {
  * `EE_FAVICON` (`workspace` by default) swaps the shell's icon links for the
  * workspace or space icon, or `blank` for no mark at all,
  * `EE_LIGHT_THEME` (default on) {@link LIGHT_THEME_CSS},
+ * `EE_TIMELINE_BARS` (default on) {@link TIMELINE_CSS},
+ * `EE_BOARD_CARDS` (default on) {@link BOARD_CSS},
+ * `EE_CALENDAR_GRID` (default on) {@link CALENDAR_CSS},
  * `EE_DARK_PALETTE` sets the dark shades, and `EE_CUSTOM_CSS` appends raw CSS.
  * With all of them off no hook is registered.
  */
@@ -253,6 +259,9 @@ export class CustomCssService implements OnModuleInit {
     if (this.isEnabled('EE_HIDE_PUBLIC_COPY_PAGE')) parts.push(PUBLIC_COPY_PAGE_CSS);
     if (this.isEnabled('EE_HIDE_WORKSPACE_ICON')) parts.push(WORKSPACE_ICON_CSS);
     if (this.isEnabled('EE_LIGHT_THEME')) parts.push(LIGHT_THEME_CSS);
+    if (this.isEnabled('EE_TIMELINE_BARS')) parts.push(TIMELINE_CSS);
+    if (this.isEnabled('EE_BOARD_CARDS')) parts.push(BOARD_CSS);
+    if (this.isEnabled('EE_CALENDAR_GRID')) parts.push(CALENDAR_CSS);
 
     const palette = this.resolveDarkPalette();
     if (palette) parts.push(darkPaletteCss(palette));

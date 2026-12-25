@@ -29,6 +29,10 @@ import {
   generateBasePropertyId,
 } from '../../../common/helpers/nanoid.utils';
 import {
+  type CardFieldCandidate,
+  viewWithDefaultFields,
+} from './base-view-fields';
+import {
   asJsonObject,
   BASE_LIMITS,
   BasePropertyType,
@@ -79,8 +83,11 @@ export function serializeProperty(
   };
 }
 
-export function serializeView(view: Selectable<BaseViews>): SerializedBaseView {
-  return {
+export function serializeView(
+  view: Selectable<BaseViews>,
+  properties?: readonly CardFieldCandidate[],
+): SerializedBaseView {
+  const serialized: SerializedBaseView = {
     id: view.id,
     pageId: view.pageId,
     name: view.name,
@@ -92,6 +99,8 @@ export function serializeView(view: Selectable<BaseViews>): SerializedBaseView {
     createdAt: new Date(view.createdAt).toISOString(),
     updatedAt: new Date(view.updatedAt).toISOString(),
   };
+  // Cards and bars show the base's own properties until the view picks fields.
+  return properties ? viewWithDefaultFields(serialized, properties) : serialized;
 }
 
 @Injectable()
@@ -182,8 +191,7 @@ export class BaseService {
           spaceId: targetSpaceId!,
           parentPageId: targetParentPageId,
         } as any,
-        trx,
-        true,
+        { trx, isBase: true },
       );
 
       await this.initializeTemplate(
@@ -483,7 +491,7 @@ export class BaseService {
       workspaceId: page.workspaceId,
       creatorId: page.creatorId,
       properties: properties.map(serializeProperty),
-      views: views.map(serializeView),
+      views: views.map((view) => serializeView(view, properties)),
       createdAt: new Date(page.createdAt).toISOString(),
       updatedAt: new Date(page.updatedAt).toISOString(),
       permissions: { canEdit, hasRestriction },
@@ -511,8 +519,12 @@ export class BaseService {
   }
 
   async delete(pageId: string, user: User, workspace: Workspace): Promise<void> {
-    await this.getAuthorizedBasePage(pageId, user, true);
-    await this.pageService.removePage(pageId, user.id, workspace.id);
+    const { page } = await this.getAuthorizedBasePage(pageId, user, true);
+    await this.pageService.removePage(
+      { id: page.id, spaceId: page.spaceId },
+      user.id,
+      workspace.id,
+    );
   }
 
   async listBases(dto: ListBasesDto, user: User) {

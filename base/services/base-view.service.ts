@@ -10,6 +10,7 @@ import { generateJitteredKeyBetween } from 'fractional-indexing-jittered';
 import { asJsonObject, SerializedBaseView, toJsonb } from '../base.types';
 import { CreateViewDto, DeleteViewDto, UpdateViewDto } from '../dto/base.dto';
 import { BaseService, serializeView } from './base.service';
+import type { CardFieldCandidate } from './base-view-fields';
 import { BaseWsService } from '../realtime/base-ws.service';
 
 function applyConfigPatch(
@@ -63,7 +64,22 @@ export class BaseViewService {
       .orderBy('id', 'asc')
       .execute();
 
-    return views.map(serializeView);
+    const properties = await this.selectFieldCandidates(pageId);
+    return views.map((view) => serializeView(view, properties));
+  }
+
+  /**
+   * The properties a card view falls back to for its fields, in base order.
+   * Card views that picked fields keep them; see `viewWithDefaultFields`.
+   */
+  private selectFieldCandidates(pageId: string): Promise<CardFieldCandidate[]> {
+    return this.db
+      .selectFrom('baseProperties')
+      .select(['id', 'type', 'isPrimary'])
+      .where('pageId', '=', pageId)
+      .where('deletedAt', 'is', null)
+      .orderBy('position', (ob) => ob.collate('C').asc())
+      .execute();
   }
 
   async create(dto: CreateViewDto, user: User): Promise<SerializedBaseView> {
@@ -118,7 +134,8 @@ export class BaseViewService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    const serialized = serializeView(inserted);
+    const properties = await this.selectFieldCandidates(dto.pageId);
+    const serialized = serializeView(inserted, properties);
     this.baseRealtime.emitToBase(dto.pageId, {
       operation: 'base:view:created',
       pageId: dto.pageId,
@@ -168,7 +185,8 @@ export class BaseViewService {
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    const serialized = serializeView(updated);
+    const properties = await this.selectFieldCandidates(dto.pageId);
+    const serialized = serializeView(updated, properties);
     this.baseRealtime.emitToBase(dto.pageId, {
       operation: 'base:view:updated',
       pageId: dto.pageId,

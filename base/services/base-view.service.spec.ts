@@ -29,10 +29,39 @@ describe('BaseViewService', () => {
     const insertValues = { returningAll: jest.fn(() => insertReturning) };
     const insertInto = jest.fn(() => ({ values: jest.fn(() => insertValues) }));
 
+    // Card views fall back to these properties when their config lists none.
+    const fieldProperties = [
+      { id: 'prptitle', type: 'text', isPrimary: true },
+      { id: 'prpstatus01', type: 'status', isPrimary: false },
+      { id: 'prpperson01', type: 'person', isPrimary: false },
+    ];
+
     const selectCalls: string[] = [];
     const db = {
       selectFrom: jest.fn((table: string) => {
         selectCalls.push(table);
+        if (table === 'baseProperties') {
+          return {
+            select: () => ({
+              where: () => ({
+                where: () => ({
+                  orderBy: () => ({
+                    execute: jest.fn().mockResolvedValue(fieldProperties),
+                  }),
+                  where: () => ({
+                    orderBy: () => ({
+                      limit: () => ({
+                        executeTakeFirst: jest
+                          .fn()
+                          .mockResolvedValue({ id: 'prpstatus01' }),
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
         if (table === 'baseViews') {
           return {
             select: () => ({
@@ -73,9 +102,19 @@ describe('BaseViewService', () => {
       { id: 'u1' } as any,
     );
 
-    expect(selectCalls).toEqual(['baseViews', 'baseProperties']);
+    expect(selectCalls).toEqual([
+      'baseViews',
+      'baseProperties',
+      'baseProperties',
+    ]);
     expect(result.type).toBe('kanban');
-    expect(result.config).toEqual({ groupByPropertyId: 'prpstatus01' });
+    // The stored config keeps only what the caller set; the fields are resolved
+    // on the way out so later property additions show up too.
+    // The grouped property is left off: the column heading already names it.
+    expect(result.config).toEqual({
+      groupByPropertyId: 'prpstatus01',
+      visiblePropertyIds: ['prpperson01'],
+    });
     expect(baseRealtime.emitToBase).toHaveBeenCalledWith('p1', {
       operation: 'base:view:created',
       pageId: 'p1',
@@ -112,16 +151,36 @@ describe('BaseViewService', () => {
     const extractJson = (rawBuilder: any) =>
       JSON.parse(rawBuilder.toOperationNode().parameters[0].value);
 
+    const fieldProperties = [
+      { id: 'prptitle', type: 'text', isPrimary: true },
+      { id: 'prpperson', type: 'person', isPrimary: false },
+    ];
+
     const db = {
-      selectFrom: jest.fn(() => ({
-        selectAll: () => ({
-          where: () => ({
+      selectFrom: jest.fn((table: string) => {
+        if (table === 'baseProperties') {
+          return {
+            select: () => ({
+              where: () => ({
+                where: () => ({
+                  orderBy: () => ({
+                    execute: jest.fn().mockResolvedValue(fieldProperties),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          selectAll: () => ({
             where: () => ({
-              executeTakeFirst: jest.fn().mockResolvedValue(currentView),
+              where: () => ({
+                executeTakeFirst: jest.fn().mockResolvedValue(currentView),
+              }),
             }),
           }),
-        }),
-      })),
+        };
+      }),
       updateTable: jest.fn(() => ({
         set: (updates: any) => {
           capturedSet = updates;
@@ -158,6 +217,7 @@ describe('BaseViewService', () => {
     expect(updated.config).toEqual({
       hiddenChoiceIds: ['opt2'],
       choiceOrder: ['opt1', 'opt2'],
+      visiblePropertyIds: ['prpperson'],
     });
     expect(baseRealtime.emitToBase).toHaveBeenCalledWith('p1', {
       operation: 'base:view:updated',

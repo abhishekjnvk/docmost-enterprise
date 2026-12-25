@@ -122,6 +122,7 @@ export class PdfExportService {
     const downloadToken = await this.tokenService.generatePdfExportDownloadToken(
       fileTaskId,
       workspace.id,
+      user.id,
     );
 
     return {
@@ -192,6 +193,7 @@ export class PdfExportService {
     const renderToken = await this.tokenService.generatePdfRenderToken(
       fileTask.pageId,
       workspace.id,
+      fileTask.creatorId,
     );
     const appBaseUrl = this.domainService.getUrl(workspace.hostname);
     const renderUrl = `${appBaseUrl}/pdf-render/${fileTask.pageId}?token=${encodeURIComponent(renderToken)}`;
