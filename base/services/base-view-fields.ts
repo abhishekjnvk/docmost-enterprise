@@ -1,21 +1,20 @@
 import type { BasePropertyType, BaseViewType } from '../base.types';
 
 /**
- * Card-shaped views render their rows as cards or bars, and each one shows the
- * fields the view lists in `visiblePropertyIds`. A view created without that
- * list shows no fields at all, so a Timeline view reads as bare titles and a
- * Kanban card as a bare title until someone opens the field picker.
+ * A timeline paints each row as a bar, and a bar shows the fields the view
+ * lists in `visiblePropertyIds`. A view created without that list shows no
+ * fields at all, so a fresh Timeline reads as bare titles until someone opens
+ * the field picker.
  *
  * The client treats a missing list as "no fields", so the default is applied
- * here, when a view is read: every property the base lists, minus the ones the
- * view already tells you - the dates a timeline plots, and the property a
- * board's columns are named after.
+ * here, when a view is read: every property the base lists, minus the dates the
+ * timeline plots.
+ *
+ * A Kanban board is not among them: it keeps its own field list in
+ * `config.kanban.propertyIds` and starts empty, so a fresh board shows card
+ * titles only and the table's columns stay out of that choice.
  */
-export const CARD_VIEW_TYPES: readonly BaseViewType[] = [
-  'kanban',
-  'timeline',
-  'calendar',
-];
+export const CARD_VIEW_TYPES: readonly BaseViewType[] = ['timeline', 'calendar'];
 
 /** Prose and attachments do not read as a compact chip on a card or bar. */
 const EXCLUDED_FIELD_TYPES: readonly string[] = ['longText', 'file'];
@@ -31,9 +30,6 @@ export type CardFieldCandidate = {
 
 /** Views whose config names the date properties they plot. */
 const DATE_SOURCE_VIEW_TYPES: readonly string[] = ['timeline', 'calendar'];
-
-/** Views that spell out the property their columns already stand for. */
-const GROUPING_VIEW_TYPES: readonly string[] = ['kanban'];
 
 /** Views that carry a table panel of their own beside the cards. */
 const TABLE_PANEL_VIEW_TYPES: readonly string[] = ['timeline'];
@@ -75,13 +71,6 @@ function dateSourceIds(type: string, config: Record<string, unknown>): string[] 
   );
 }
 
-/** The property a board's columns already stand for, so cards need not repeat it. */
-function groupingIds(type: string, config: Record<string, unknown>): string[] {
-  if (!GROUPING_VIEW_TYPES.includes(type)) return [];
-  const id = config.groupByPropertyId;
-  return typeof id === 'string' && id.length > 0 ? [id] : [];
-}
-
 /**
  * The properties a timeline already lists as columns in its table panel. The
  * bar sits right beside that table, so repeating those fields on the bar reads
@@ -107,8 +96,9 @@ function tableColumnIds(type: string, config: Record<string, unknown>): string[]
 
 /**
  * The fields a view shows, one per property. Fills in `visiblePropertyIds` for
- * a card view that never picked fields, and drops the ones the view already
- * shows elsewhere - a timeline's table columns.
+ * a bar view that never picked fields, and drops the ones the view already
+ * shows elsewhere - a timeline's table columns. A board is left alone: its
+ * cards read `config.kanban.propertyIds`, which starts empty.
  */
 export function viewWithDefaultFields<T extends { type: string; config: any }>(
   view: T,
@@ -128,7 +118,6 @@ export function viewWithDefaultFields<T extends { type: string; config: any }>(
 
   const fieldIds = defaultCardFieldIds(properties, [
     ...dateSourceIds(view.type, config),
-    ...groupingIds(view.type, config),
     ...shownInTable,
   ]);
   if (fieldIds.length === 0) return view;

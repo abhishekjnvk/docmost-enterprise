@@ -24,7 +24,7 @@ function applyConfigPatch(
     } else if (value === undefined) {
       continue;
     } else if (
-      (key === 'calendar' || key === 'timeline') &&
+      (key === 'calendar' || key === 'timeline' || key === 'kanban') &&
       typeof value === 'object' &&
       !Array.isArray(value)
     ) {

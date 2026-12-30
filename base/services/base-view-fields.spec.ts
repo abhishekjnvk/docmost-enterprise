@@ -107,39 +107,19 @@ describe('viewWithDefaultFields', () => {
     expect(viewWithDefaultFields(view, properties)).toBe(view);
   });
 
-  it('leaves a board card alone when only a timeline table names the field', () => {
+  it('leaves a board to its own field list, so cards start as bare titles', () => {
     const view = {
       type: 'kanban',
       config: {
         groupByPropertyId: 'status',
-        timeline: { tablePropertyIds: ['priority'] },
+        visiblePropertyIds: ['priority'],
       } as Record<string, unknown>,
     };
 
-    const ids = viewWithDefaultFields(view, properties).config.visiblePropertyIds;
-
-    expect(ids).toContain('priority');
-  });
-
-  it('leaves the grouped property off a board card, since its column says it', () => {
-    const view = {
-      type: 'kanban',
-      config: { groupByPropertyId: 'status' },
-    };
-
-    expect(viewWithDefaultFields(view, properties).config).toEqual({
-      groupByPropertyId: 'status',
-      visiblePropertyIds: ['person', 'priority', 'progress', 'category', 'dates', 'owner'],
-    });
-  });
-
-  it('keeps a board field list that picks the grouped property', () => {
-    const picked = {
-      type: 'kanban',
-      config: { groupByPropertyId: 'status', visiblePropertyIds: ['status'] },
-    };
-
-    expect(viewWithDefaultFields(picked, properties)).toBe(picked);
+    // the table's columns reach the board's cards only through
+    // `config.kanban.propertyIds`, which the client picks
+    expect(viewWithDefaultFields(view, properties)).toBe(view);
+    expect(isCardViewType('kanban')).toBe(false);
   });
 
   it('keeps an explicit field list, including an empty one', () => {

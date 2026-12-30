@@ -108,12 +108,11 @@ describe('BaseViewService', () => {
       'baseProperties',
     ]);
     expect(result.type).toBe('kanban');
-    // The stored config keeps only what the caller set; the fields are resolved
-    // on the way out so later property additions show up too.
-    // The grouped property is left off: the column heading already names it.
+    // The stored config keeps only what the caller set. A board names its card
+    // fields in `config.kanban.propertyIds`, which starts empty, so no list is
+    // resolved for it here.
     expect(result.config).toEqual({
       groupByPropertyId: 'prpstatus01',
-      visiblePropertyIds: ['prpperson01'],
     });
     expect(baseRealtime.emitToBase).toHaveBeenCalledWith('p1', {
       operation: 'base:view:created',
@@ -217,7 +216,6 @@ describe('BaseViewService', () => {
     expect(updated.config).toEqual({
       hiddenChoiceIds: ['opt2'],
       choiceOrder: ['opt1', 'opt2'],
-      visiblePropertyIds: ['prpperson'],
     });
     expect(baseRealtime.emitToBase).toHaveBeenCalledWith('p1', {
       operation: 'base:view:updated',
