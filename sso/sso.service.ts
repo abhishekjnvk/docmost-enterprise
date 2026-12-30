@@ -361,7 +361,10 @@ export class SsoService {
     code: string,
   ) {
     const baseUrl = this.domainService.getUrl(workspace.hostname);
-    return res.redirect(`${baseUrl}/sso/error?code=${encodeURIComponent(code)}`);
+    return res.redirect(
+      `${baseUrl}/sso/error?code=${encodeURIComponent(code)}`,
+      302,
+    );
   }
 
   private signStateCookie(
@@ -445,7 +448,7 @@ export class SsoService {
           redirect,
         });
         const url = await saml.getAuthorizeUrlAsync(state, undefined, {});
-        return res.redirect(url);
+        return res.redirect(url, 302);
       }
 
       if (type === 'oidc') {
@@ -478,7 +481,7 @@ export class SsoService {
           code_challenge_method: 'S256',
           nonce,
         });
-        return res.redirect(url.toString());
+        return res.redirect(url.toString(), 302);
       }
 
       if (type === 'google') {
@@ -505,6 +508,7 @@ export class SsoService {
         });
         return res.redirect(
           `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+          302,
         );
       }
     } catch (err) {
@@ -666,10 +670,10 @@ export class SsoService {
 
     if (result.requiresMfa) {
       const mfaPath = result.requiresMfaSetup ? '/login/mfa/setup' : '/login/mfa';
-      return res.redirect(`${baseUrl}${mfaPath}`);
+      return res.redirect(`${baseUrl}${mfaPath}`, 302);
     }
 
-    return res.redirect(`${baseUrl}${savedState.redirect || '/'}`);
+    return res.redirect(`${baseUrl}${savedState.redirect || '/'}`, 302);
   }
 
   async ldapLogin(
