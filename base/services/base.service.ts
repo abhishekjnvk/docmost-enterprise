@@ -801,7 +801,11 @@ export class BaseService {
     return result;
   }
 
-  private async rowTitles(
+  /**
+   * Titles of `rowIds` in a base: a row's title is its primary property value.
+   * Rows that no longer exist are left out.
+   */
+  async rowTitles(
     pageId: string,
     rowIds: string[],
   ): Promise<Map<string, string>> {

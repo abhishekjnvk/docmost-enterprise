@@ -8,6 +8,8 @@ import { BaseViewService } from './services/base-view.service';
 import { BaseRowService } from './services/base-row.service';
 import { BaseCsvImportService } from './services/base-csv-import.service';
 import { BasePasteService } from './services/base-paste.service';
+import { BaseRelationService } from './services/base-relation.service';
+import { BaseRelationQueryService } from './services/base-relation-query.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
 describe('BaseController (ValidationPipe & Kanban routes)', () => {
@@ -33,6 +35,18 @@ describe('BaseController (ValidationPipe & Kanban routes)', () => {
     undoReschedule: jest.fn(async (dto) => ({ rows: dto.rows.map((r: any) => ({ rowId: r.rowId, cells: r.before })), restored: dto.rows.length, skipped: 0, updatedAt: new Date().toISOString() })),
   };
 
+  const relationService = {
+    updateLinks: jest.fn(async (dto) => ({
+      preview: { count: dto.add?.length ?? 0, rows: [] },
+    })),
+  };
+  const relationQuery = {
+    list: jest.fn(async () => ({ items: [], meta: { nextCursor: null } })),
+    suggest: jest.fn(async () => ({ items: [], meta: { nextCursor: null } })),
+    resolve: jest.fn(async () => ({ items: [] })),
+    targets: jest.fn(async () => ({ items: [] })),
+  };
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [BaseController],
@@ -45,6 +59,8 @@ describe('BaseController (ValidationPipe & Kanban routes)', () => {
           provide: BaseCsvImportService,
           useValue: { enqueue: jest.fn(async () => ({ id: 'task-1' })) },
         },
+        { provide: BaseRelationService, useValue: relationService },
+        { provide: BaseRelationQueryService, useValue: relationQuery },
         {
           provide: BasePasteService,
           useValue: {
@@ -142,6 +158,107 @@ describe('BaseController (ValidationPipe & Kanban routes)', () => {
         position: 'a1',
         requestId: 'req-1',
       }),
+      expect.anything(),
+    );
+  });
+
+  it('accepts nanoid property ids on the relation routes', async () => {
+    const linked = await app.inject({
+      method: 'POST',
+      url: '/bases/relations',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        rowId: '01950000-0000-7000-8000-000000000010',
+        propertyId: 'prprelation1',
+        limit: 20,
+      },
+    });
+    expect(linked.statusCode).toBe(200);
+    expect(relationQuery.list).toHaveBeenCalledWith(
+      expect.objectContaining({ propertyId: 'prprelation1', limit: 20 }),
+      expect.anything(),
+    );
+
+    const suggested = await app.inject({
+      method: 'POST',
+      url: '/bases/relations/suggest',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        propertyId: 'prprelation1',
+        query: 'audit',
+      },
+    });
+    expect(suggested.statusCode).toBe(200);
+    expect(relationQuery.suggest).toHaveBeenCalledWith(
+      expect.objectContaining({ query: 'audit' }),
+      expect.anything(),
+    );
+  });
+
+  it('forwards link edits and row resolutions', async () => {
+    const updated = await app.inject({
+      method: 'POST',
+      url: '/bases/relations/update',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        rowId: '01950000-0000-7000-8000-000000000010',
+        propertyId: 'prprelation1',
+        add: ['01950000-0000-7000-8000-000000000011'],
+        remove: [],
+        requestId: 'req-2',
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(relationService.updateLinks).toHaveBeenCalledWith(
+      expect.objectContaining({
+        add: ['01950000-0000-7000-8000-000000000011'],
+        requestId: 'req-2',
+      }),
+      expect.anything(),
+    );
+
+    const resolved = await app.inject({
+      method: 'POST',
+      url: '/bases/relations/resolve',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        propertyId: 'prprelation1',
+        rowIds: ['01950000-0000-7000-8000-000000000011'],
+      },
+    });
+    expect(resolved.statusCode).toBe(200);
+    expect(relationQuery.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rowIds: ['01950000-0000-7000-8000-000000000011'],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('rejects a relation call whose row ids are not uuids', async () => {
+    relationQuery.resolve.mockClear();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/bases/relations/resolve',
+      payload: {
+        pageId: '01950000-0000-7000-8000-000000000001',
+        propertyId: 'prprelation1',
+        rowIds: ['not-a-uuid'],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(relationQuery.resolve).not.toHaveBeenCalled();
+  });
+
+  it('serves relation targets for the property picker', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/bases/relations/targets',
+      payload: { query: 'road' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(relationQuery.targets).toHaveBeenCalledWith(
+      expect.objectContaining({ query: 'road' }),
       expect.anything(),
     );
   });

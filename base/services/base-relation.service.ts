@@ -1,14 +1,27 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB } from '@docmost/db/types/kysely.types';
 import { BaseProperties } from '@docmost/db/types/db';
+import { User } from '@docmost/db/types/entity.types';
 import { Selectable, sql } from 'kysely';
-import { asJsonObject, toJsonb } from '../base.types';
+import { RelationPreview, asJsonObject, toJsonb } from '../base.types';
+import { UpdateRelationLinksDto } from '../dto/base.dto';
+import {
+  BaseRelationQueryService,
+  previewOf,
+} from './base-relation-query.service';
+import { BaseService } from './base.service';
+import { BaseWsService } from '../realtime/base-ws.service';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type AnyProperty = Selectable<BaseProperties>;
+
+/** True when both lists hold the same ids in the same order. */
+function sameIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
 
 function idsOf(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -24,7 +37,134 @@ function idsOf(value: unknown): string[] {
  */
 @Injectable()
 export class BaseRelationService {
-  constructor(@InjectKysely() private readonly db: KyselyDB) {}
+  constructor(
+    @InjectKysely() private readonly db: KyselyDB,
+    private readonly relations: BaseRelationQueryService,
+    private readonly baseService: BaseService,
+    private readonly baseRealtime: BaseWsService,
+  ) {}
+
+  /**
+   * Adds and removes links of one relation cell, keeping `base_row_links` and
+   * the inverse side in step, and returns the preview the cell now shows.
+   */
+  async updateLinks(
+    dto: UpdateRelationLinksDto,
+    user: User,
+  ): Promise<{ preview: RelationPreview }> {
+    const { property, targetBaseId, allowMultiple, inversePropertyId } =
+      await this.relations.context(dto.pageId, dto.propertyId, user, true);
+
+    const current = await this.relations.linkedIds(
+      dto.pageId,
+      dto.rowId,
+      property.id,
+    );
+
+    const removing = new Set(dto.remove ?? []);
+    const kept = current.filter((id) => !removing.has(id));
+    const adding = [...new Set(dto.add ?? [])].filter(
+      (id) => !kept.includes(id),
+    );
+
+    if (adding.length > 0) {
+      // a link may only point at a row that exists in the related base
+      const titles = await this.baseService.rowTitles(targetBaseId, adding);
+      const missing = adding.filter((id) => !titles.has(id));
+      if (missing.length > 0) {
+        throw new NotFoundException('Linked row not found');
+      }
+    }
+
+    let next = [...kept, ...adding];
+    // a single-value relation keeps the row that was picked last
+    if (!allowMultiple) next = next.slice(-1);
+    if (sameIds(current, next)) {
+      return {
+        preview: await this.previewForCell(
+          dto.pageId,
+          dto.rowId,
+          property.id,
+          targetBaseId,
+          user,
+        ),
+      };
+    }
+
+    const row = await this.db
+      .selectFrom('baseRows')
+      .select(['id', 'cells', 'workspaceId'])
+      .where('id', '=', dto.rowId)
+      .where('pageId', '=', dto.pageId)
+      .where('deletedAt', 'is', null)
+      .executeTakeFirst();
+    if (!row) throw new NotFoundException('Row not found');
+
+    await this.applyCellChanges({
+      pageId: dto.pageId,
+      rowId: dto.rowId,
+      properties: [property],
+      before: { [property.id]: current },
+      after: { [property.id]: next },
+      workspaceId: row.workspaceId,
+    });
+
+    const now = new Date();
+    await this.db
+      .updateTable('baseRows')
+      .set({
+        cells: sql`jsonb_set_many(cells, ${toJsonb({
+          [property.id]: next.length > 0 ? next : null,
+        })})`,
+        lastUpdatedById: user.id,
+        updatedAt: now,
+      })
+      .where('id', '=', dto.rowId)
+      .execute();
+
+    const touched = [...current, ...next];
+    this.baseRealtime.emitToBase(dto.pageId, {
+      operation: 'base:relations:updated',
+      pageId: dto.pageId,
+      // the edited row and the rows whose inverse side changed
+      rowIds: [...new Set([dto.rowId, ...touched])],
+      propertyIds: [
+        property.id,
+        ...(inversePropertyId ? [inversePropertyId] : []),
+      ],
+      actorId: user.id,
+      requestId: dto.requestId ?? null,
+      updatedAt: now.toISOString(),
+      lastUpdatedById: user.id,
+    });
+
+    return {
+      preview: await this.previewForCell(
+        dto.pageId,
+        dto.rowId,
+        property.id,
+        targetBaseId,
+        user,
+      ),
+    };
+  }
+
+  /** The preview the edited cell shows once its links are stored. */
+  private async previewForCell(
+    pageId: string,
+    rowId: string,
+    propertyId: string,
+    targetBaseId: string,
+    user: User,
+  ): Promise<RelationPreview> {
+    const ids = await this.relations.linkedIds(pageId, rowId, propertyId);
+    try {
+      await this.baseService.getAuthorizedBasePage(targetBaseId, user);
+    } catch {
+      return { count: 0, rows: [], restricted: true };
+    }
+    return previewOf(ids, await this.baseService.rowTitles(targetBaseId, ids));
+  }
 
   /**
    * Applies the difference between `before` and `after` cell values for every
@@ -57,15 +197,21 @@ export class BaseRelationService {
           ? typeOptions.relationId
           : null;
 
+      // Cells of the source side hold the rows it waits on; cells of the
+      // inverse side hold the rows waiting on it. `base_row_links` always
+      // stores (source = the waiting row, target = the row it waits on), which
+      // is what the timeline dependency planner reads.
+      const pointsAtWaiters = typeOptions.direction === 'target';
+
       if (relationId) {
         if (added.length > 0) {
           await this.db
             .insertInto('baseRowLinks')
             .values(
-              added.map((targetRowId) => ({
+              added.map((otherRowId) => ({
                 relationId,
-                sourceRowId: rowId,
-                targetRowId,
+                sourceRowId: pointsAtWaiters ? otherRowId : rowId,
+                targetRowId: pointsAtWaiters ? rowId : otherRowId,
                 workspaceId,
               })),
             )
@@ -73,12 +219,17 @@ export class BaseRelationService {
             .execute();
         }
         if (removed.length > 0) {
-          await this.db
+          let deleteLinks = this.db
             .deleteFrom('baseRowLinks')
-            .where('relationId', '=', relationId)
-            .where('sourceRowId', '=', rowId)
-            .where('targetRowId', 'in', removed)
-            .execute();
+            .where('relationId', '=', relationId);
+          deleteLinks = pointsAtWaiters
+            ? deleteLinks
+                .where('sourceRowId', 'in', removed)
+                .where('targetRowId', '=', rowId)
+            : deleteLinks
+                .where('sourceRowId', '=', rowId)
+                .where('targetRowId', 'in', removed);
+          await deleteLinks.execute();
         }
       }
 

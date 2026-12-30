@@ -45,6 +45,11 @@ import {
   UpdatePropertyDto,
   UpdateRowDto,
   UpdateViewDto,
+  UpdateRelationLinksDto,
+  ListRelationRowsDto,
+  SuggestRelationRowsDto,
+  ResolveRelationRowsDto,
+  RelationTargetsDto,
 } from './dto/base.dto';
 import { BaseService } from './services/base.service';
 import { BasePropertyService } from './services/base-property.service';
@@ -52,6 +57,8 @@ import { BaseViewService } from './services/base-view.service';
 import { BaseRowService } from './services/base-row.service';
 import { BaseCsvImportService } from './services/base-csv-import.service';
 import { BasePasteService } from './services/base-paste.service';
+import { BaseRelationQueryService } from './services/base-relation-query.service';
+import { BaseRelationService } from './services/base-relation.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('bases')
@@ -63,6 +70,8 @@ export class BaseController {
     private readonly rowService: BaseRowService,
     private readonly csvImportService: BaseCsvImportService,
     private readonly pasteService: BasePasteService,
+    private readonly relationService: BaseRelationService,
+    private readonly relationQuery: BaseRelationQueryService,
   ) {}
 
   @HttpCode(HttpStatus.OK)
@@ -300,5 +309,55 @@ export class BaseController {
   @Post('rows/duplicate')
   async duplicateRows(@Body() dto: DuplicateRowsDto, @AuthUser() user: User) {
     return this.pasteService.duplicate(dto, user);
+  }
+
+  /** Linked rows of one relation cell, in the order the cell stores them. */
+  @HttpCode(HttpStatus.OK)
+  @Post('relations')
+  async listRelationRows(
+    @Body() dto: ListRelationRowsDto,
+    @AuthUser() user: User,
+  ) {
+    return this.relationQuery.list(dto, user);
+  }
+
+  /** Rows of the related base the cell does not link to yet. */
+  @HttpCode(HttpStatus.OK)
+  @Post('relations/suggest')
+  async suggestRelationRows(
+    @Body() dto: SuggestRelationRowsDto,
+    @AuthUser() user: User,
+  ) {
+    return this.relationQuery.suggest(dto, user);
+  }
+
+  /** Titles for linked ids, used by relation filter chips. */
+  @HttpCode(HttpStatus.OK)
+  @Post('relations/resolve')
+  async resolveRelationRows(
+    @Body() dto: ResolveRelationRowsDto,
+    @AuthUser() user: User,
+  ) {
+    return this.relationQuery.resolve(dto, user);
+  }
+
+  /** Bases the viewer can point a relation property at. */
+  @HttpCode(HttpStatus.OK)
+  @Post('relations/targets')
+  async relationTargets(
+    @Body() dto: RelationTargetsDto,
+    @AuthUser() user: User,
+  ) {
+    return this.relationQuery.targets(dto, user);
+  }
+
+  /** Adds and removes links of one relation cell. */
+  @HttpCode(HttpStatus.OK)
+  @Post('relations/update')
+  async updateRelationLinks(
+    @Body() dto: UpdateRelationLinksDto,
+    @AuthUser() user: User,
+  ) {
+    return this.relationService.updateLinks(dto, user);
   }
 }

@@ -576,3 +576,87 @@ export class PasteDto {
   @IsString()
   requestId?: string;
 }
+
+export class RelationPropertyDto {
+  @IsUUID()
+  pageId: string;
+
+  /** Property ids are nanoids, not UUIDs. */
+  @IsString()
+  @MaxLength(64)
+  propertyId: string;
+}
+
+export class ListRelationRowsDto extends RelationPropertyDto {
+  @IsUUID()
+  rowId: string;
+
+  @IsOptional()
+  @IsString()
+  query?: string;
+
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+}
+
+export class SuggestRelationRowsDto extends RelationPropertyDto {
+  @IsOptional()
+  @IsUUID()
+  rowId?: string;
+
+  @IsOptional()
+  @IsString()
+  query?: string;
+
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+}
+
+export class ResolveRelationRowsDto extends RelationPropertyDto {
+  @IsArray()
+  @ArrayMaxSize(BASE_LIMITS.relationFilterIds)
+  @IsUUID(undefined, { each: true })
+  rowIds: string[];
+}
+
+export class RelationTargetsDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  query?: string;
+}
+
+export class UpdateRelationLinksDto extends RelationPropertyDto {
+  @IsUUID()
+  rowId: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(BASE_LIMITS.relationIdsPerCall)
+  @IsUUID(undefined, { each: true })
+  add?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(BASE_LIMITS.relationIdsPerCall)
+  @IsUUID(undefined, { each: true })
+  remove?: string[];
+
+  @IsOptional()
+  @IsString()
+  requestId?: string;
+}

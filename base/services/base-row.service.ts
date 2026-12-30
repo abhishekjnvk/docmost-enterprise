@@ -19,6 +19,7 @@ import {
 } from '@docmost/base-formula';
 import {
   asJsonObject,
+  BASE_LIMITS,
   FilterNode,
   RowReferences,
   SerializedBaseRow,
@@ -44,6 +45,7 @@ import { BaseCellService } from './base-cell.service';
 import { BaseFilterService } from './base-filter.service';
 import { BaseFormulaService } from './base-formula.service';
 import { BaseRelationService } from './base-relation.service';
+import { BaseRelationQueryService } from './base-relation-query.service';
 import { BaseWsService } from '../realtime/base-ws.service';
 
 // JSON.stringify keeps key order, and Postgres jsonb reorders object keys, so
@@ -65,6 +67,9 @@ function canonicalJson(value: unknown): string {
  * drag and refused, per the documented timeline behaviour.
  */
 const MAX_DEPENDENCY_SHIFT_DAYS = 3650;
+
+/** Rows a single relation-preview batch resolves; matches the client's chunk. */
+const EXPAND_ROW_LIMIT = BASE_LIMITS.relationIdsPerCall;
 
 function exceedsDependencyShiftLimit(
   shifts: Map<string, TimelineRange>,
@@ -106,7 +111,25 @@ export class BaseRowService {
     private readonly cellService: BaseCellService,
     private readonly formulaService: BaseFormulaService,
     private readonly relationService: BaseRelationService,
+    private readonly relationQuery: BaseRelationQueryService,
   ) {}
+
+  /**
+   * Adds the relation previews a cell renders, so a row list paints relation
+   * cells and timeline dependencies without extra round trips.
+   */
+  private async withPreviews(
+    rows: Selectable<BaseRows>[],
+    properties: Selectable<BaseProperties>[],
+    user: User,
+  ): Promise<SerializedBaseRow[]> {
+    const previews = await this.relationQuery.previews({ rows, properties, user });
+    return rows.map((row) => {
+      const serialized = serializeRow(row);
+      const relations = previews[row.id];
+      return relations ? { ...serialized, relations } : serialized;
+    });
+  }
 
   private async buildReferences(
     rows: Selectable<BaseRows>[],
@@ -257,7 +280,7 @@ export class BaseRowService {
 
       const references = await this.buildReferences(items, properties, user);
       return {
-        items: items.map(serializeRow),
+        items: await this.withPreviews(items, properties, user),
         references,
         meta: {
           limit,
@@ -291,7 +314,7 @@ export class BaseRowService {
 
     const references = await this.buildReferences(result.items, properties, user);
     return {
-      items: result.items.map(serializeRow),
+      items: await this.withPreviews(result.items, properties, user),
       references,
       meta: {
         ...result.meta,
@@ -363,7 +386,7 @@ export class BaseRowService {
     const references = await this.buildReferences(items, properties, user);
 
     return {
-      items: items.map(serializeRow),
+      items: await this.withPreviews(items, properties, user),
       references,
       meta: {
         total: items.length,
@@ -388,7 +411,15 @@ export class BaseRowService {
       throw new NotFoundException('Row not found');
     }
 
-    return serializeRow(row);
+    const properties = await this.db
+      .selectFrom('baseProperties')
+      .selectAll()
+      .where('pageId', '=', dto.pageId)
+      .where('deletedAt', 'is', null)
+      .execute();
+
+    const [serialized] = await this.withPreviews([row], properties, user);
+    return serialized;
   }
 
   async create(dto: CreateRowDto, user: User) {
@@ -483,8 +514,9 @@ export class BaseRowService {
     });
     const formulaCells = recomputed.updated[0]?.cells;
 
+    const [row] = await this.withPreviews([inserted], properties, user);
     const serialized = {
-      ...serializeRow(inserted),
+      ...row,
       ...(formulaCells ? { cells: formulaCells } : {}),
     };
     const references = await this.buildReferences([inserted], properties, user);
@@ -561,8 +593,9 @@ export class BaseRowService {
     });
     const formulaCells = recomputed.updated[0]?.cells;
 
+    const [row] = await this.withPreviews([updated], properties, user);
     const serialized = {
-      ...serializeRow(updated),
+      ...row,
       ...(formulaCells ? { cells: formulaCells } : {}),
     };
     this.baseRealtime.emitToBase(dto.pageId, {
@@ -665,9 +698,44 @@ export class BaseRowService {
     });
   }
 
+  /**
+   * Relation previews for a batch of rows. The socket layer asks for them after
+   * a link change elsewhere so cells repaint without refetching whole lists.
+   */
   async expandRows(dto: ExpandRowsDto, user: User) {
     await this.baseService.getAuthorizedBasePage(dto.pageId, user);
-    return { items: {} };
+
+    const rowIds = [...new Set(dto.rowIds)].slice(0, EXPAND_ROW_LIMIT);
+    if (rowIds.length === 0) return { items: {} };
+
+    const [properties, rows] = await Promise.all([
+      this.db
+        .selectFrom('baseProperties')
+        .selectAll()
+        .where('pageId', '=', dto.pageId)
+        .where('deletedAt', 'is', null)
+        .execute(),
+      this.db
+        .selectFrom('baseRows')
+        .select(['id', 'cells'])
+        .where('pageId', '=', dto.pageId)
+        .where('deletedAt', 'is', null)
+        .where('id', 'in', rowIds)
+        .execute(),
+    ]);
+
+    const previews = await this.relationQuery.previews({
+      rows,
+      properties,
+      user,
+    });
+
+    const items: Record<string, { relations: Record<string, unknown> }> = {};
+    for (const row of rows) {
+      const relations = previews[row.id];
+      if (relations) items[row.id] = { relations };
+    }
+    return { items };
   }
 
   async reschedule(dto: RescheduleRowDto, user: User) {

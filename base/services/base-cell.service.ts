@@ -128,11 +128,12 @@ export class BaseCellService {
       }
       case 'person':
       case 'page': {
-        if (!Array.isArray(rawValue)) {
+        const list = asIdList(rawValue);
+        if (!list) {
           throw new BadRequestException(`${prop.name} expects a list`);
         }
         const ids = unique(
-          rawValue.filter(
+          list.filter(
             (id): id is string => typeof id === 'string' && UUID_PATTERN.test(id),
           ),
         );
@@ -166,6 +167,16 @@ export class BaseCellService {
 
 function unique(values: string[]): string[] {
   return [...new Set(values)];
+}
+
+/**
+ * Single-value person and page cells arrive as a bare id, multi-value ones as a
+ * list of ids. Both are stored as a list so reads have one shape to handle.
+ */
+function asIdList(value: unknown): unknown[] | null {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') return [value];
+  return null;
 }
 
 function isValidHttpUrl(value: string): boolean {

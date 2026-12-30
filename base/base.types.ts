@@ -154,6 +154,24 @@ export type SerializedBaseView = {
   updatedAt: string;
 };
 
+export type RelationPreviewRow = { id: string; title: string };
+
+/**
+ * What a relation cell renders without opening it: the number of linked rows
+ * and the first few titles. `restricted` marks a related base the viewer
+ * cannot open, `deleted` a related base in the trash.
+ */
+export type RelationPreview = {
+  count: number;
+  rows: RelationPreviewRow[];
+  restricted?: true;
+  deleted?: true;
+  permissions?: { canEdit: boolean };
+};
+
+/** Relation previews keyed by property id, for one row. */
+export type RowRelations = Record<string, RelationPreview>;
+
 export type SerializedBaseRow = {
   id: string;
   pageId: string;
@@ -164,6 +182,7 @@ export type SerializedBaseRow = {
   workspaceId: string;
   createdAt: string;
   updatedAt: string;
+  relations?: RowRelations;
 };
 
 export type SerializedBase = {
@@ -246,6 +265,10 @@ export const BASE_LIMITS = {
   fileIds: 50,
   /** Rows picked in one relation filter condition. */
   relationFilterIds: 100,
+  /** Links added or removed by one relation cell call. */
+  relationIdsPerCall: 100,
+  /** Titles a relation cell shows before it collapses into an overflow count. */
+  relationPreviewRows: 3,
   /** Sort rules saved on one view. */
   sortRules: 5,
   /** Properties in one base. */

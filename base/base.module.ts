@@ -12,6 +12,7 @@ import { BaseCellService } from './services/base-cell.service';
 import { BaseFilterService } from './services/base-filter.service';
 import { BaseFormulaService } from './services/base-formula.service';
 import { BaseRelationService } from './services/base-relation.service';
+import { BaseRelationQueryService } from './services/base-relation-query.service';
 import { BaseConversionService } from './services/base-conversion.service';
 import { BaseCsvImportService } from './services/base-csv-import.service';
 import { BasePasteService } from './services/base-paste.service';
@@ -35,6 +36,7 @@ import { LocalBasesEntitlementInterceptor } from './interceptors/local-bases-ent
     BaseFilterService,
     BaseFormulaService,
     BaseRelationService,
+    BaseRelationQueryService,
     BaseConversionService,
     BaseCsvImportService,
     BasePasteService,
