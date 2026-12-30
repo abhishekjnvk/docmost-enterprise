@@ -32,6 +32,8 @@ const EXPECTED_FEATURES = [
   'scim',
   'oauth',
   'access:overview',
+  'analytics',
+  'analytics:workspace',
   'audit:logs',
   'siem',
   'security:settings',

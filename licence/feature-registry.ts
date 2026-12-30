@@ -34,6 +34,8 @@ export const LOCAL_ENTERPRISE_FEATURES: FeatureKey[] = [
   Feature.SCIM,
   Feature.OAUTH,
   Feature.ACCESS_OVERVIEW,
+  Feature.ANALYTICS,
+  Feature.WORKSPACE_ANALYTICS,
   Feature.AUDIT_LOGS,
   Feature.SIEM,
   Feature.SECURITY_SETTINGS,

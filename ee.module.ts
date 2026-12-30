@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AccessOverviewModule } from './access-overview/access-overview.module';
 import { AiModule } from './ai/ai.module';
 import { AiChatModule } from './ai-chat/ai-chat.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 import { AnnouncementModule } from './announcement/announcement.module';
 import { ApiKeyModule } from './api-key/api-key.module';
 import { AttachmentsEeModule } from './attachments-ee/attachments-ee.module';
@@ -31,6 +32,7 @@ import { TypesenseModule } from './typesense/typesense.module';
 @Module({
   imports: [
     AuditModule,
+    AnalyticsModule,
     SiemModule,
     SecurityModule,
     BaseModule,
@@ -61,6 +63,7 @@ import { TypesenseModule } from './typesense/typesense.module';
   ],
   exports: [
     AuditModule,
+    AnalyticsModule,
     SiemModule,
     SecurityModule,
     BaseModule,

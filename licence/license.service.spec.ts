@@ -2,7 +2,13 @@ import { Test } from '@nestjs/testing';
 import { Feature } from '../../common/features';
 import { LicenseCheckService } from '../../integrations/environment/license-check.service';
 import { LicenceModule } from './licence.module';
-import { LicenseService } from './license.service';
+import {
+  LicenseService,
+  LOCAL_LICENSE_EXPIRES_AT,
+  LOCAL_LICENSE_GRACE_ENDS_AT,
+  LOCAL_LICENSE_ID,
+  LOCAL_LICENSE_SEAT_COUNT,
+} from './license.service';
 import { getLocalEnterpriseFeatures } from './feature-registry';
 
 describe('LicenseService', () => {
@@ -42,6 +48,55 @@ describe('LicenseService', () => {
 
   it('resolves refreshSeatUsage without doing remote work', async () => {
     await expect(service.refreshSeatUsage()).resolves.toBeUndefined();
+  });
+
+  describe('the license the settings page reads', () => {
+    const workspace = {
+      name: 'Engineering',
+      createdAt: new Date('2025-02-03T10:00:00.000Z'),
+    };
+
+    it('is always the enterprise one', () => {
+      expect(service.getLicenseInfo(workspace)).toEqual({
+        id: LOCAL_LICENSE_ID,
+        customerName: 'Engineering',
+        seatCount: LOCAL_LICENSE_SEAT_COUNT,
+        licenseType: 'enterprise',
+        issuedAt: workspace.createdAt,
+        expiresAt: LOCAL_LICENSE_EXPIRES_AT,
+        graceEndsAt: LOCAL_LICENSE_GRACE_ENDS_AT,
+        trial: false,
+        seatLimitExceeded: false,
+      });
+    });
+
+    it('never expires, so the client never nags about renewal', () => {
+      const info = service.getLicenseInfo(workspace);
+
+      expect(info.expiresAt.getTime()).toBeGreaterThan(Date.now());
+      expect(info.graceEndsAt.getTime()).toBeGreaterThan(
+        info.expiresAt.getTime(),
+      );
+      expect(info.trial).toBe(false);
+      expect(info.seatLimitExceeded).toBe(false);
+    });
+
+    it('has a name to show even without a workspace', () => {
+      expect(service.getLicenseInfo(null).customerName).toBe(
+        'Self-hosted workspace',
+      );
+      expect(service.getLicenseInfo({ name: '  ', createdAt: null }).customerName).toBe(
+        'Self-hosted workspace',
+      );
+    });
+
+    it('keeps the same license after an activation or a removal', async () => {
+      const before = service.getLicenseInfo(workspace);
+
+      expect(service.activateLicense('any-key', workspace)).toEqual(before);
+      await service.removeLicense();
+      expect(service.getLicenseInfo(workspace)).toEqual(before);
+    });
   });
 
   describe('through the core LicenseCheckService resolver', () => {
