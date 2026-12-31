@@ -33,6 +33,8 @@ export const LOCAL_ENTERPRISE_FEATURES: FeatureKey[] = [
   Feature.MFA,
   Feature.SCIM,
   Feature.OAUTH,
+  Feature.INTEGRATIONS,
+  Feature.INTEGRATIONS_ADVANCED,
   Feature.ACCESS_OVERVIEW,
   Feature.ANALYTICS,
   Feature.WORKSPACE_ANALYTICS,

@@ -31,6 +31,8 @@ const EXPECTED_FEATURES = [
   'mfa',
   'scim',
   'oauth',
+  'integrations',
+  'integrations:advanced',
   'access:overview',
   'analytics',
   'analytics:workspace',

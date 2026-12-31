@@ -41,6 +41,37 @@ This directory implements self-hosted Enterprise modules inside `apps/server/src
 | Public Space Appearance | `public-space-ee/` | `public-space:appearance` |
 | Custom CSS Injection | `custom-css/` | `EE_HIDE_BRANDING`, `EE_HIDE_PUBLIC_COPY_PAGE`, `EE_HIDE_WORKSPACE_ICON`, `EE_FAVICON`, `EE_LIGHT_THEME`, `EE_DARK_PALETTE`, `EE_CUSTOM_CSS` |
 | Workspace Favicon | `favicon/` | `EE_FAVICON`, `EE_FAVICON_SPACE` |
+| Integrations (Jira, Google Drive, Slack) | `integrations/` | `integrations` |
+| Dropbox files & embeds | `integrations/dropbox/` | `integrations:advanced` |
+
+---
+
+## Integrations
+
+`integrations/` registers providers into the core `IntegrationRegistry` from `onModuleInit`, the same way `core/integration/providers/*` does, so no core file changes are needed. Each provider appears in Settings → Integrations as soon as the server boots.
+
+| Provider | `type` | Cards | Extra surface |
+| --- | --- | --- | --- |
+| Jira | `jira` | issue summary, status, assignee, type icon | binds the workspace to one Atlassian site (`settings.cloudId`) |
+| Google Drive | `google_docs` | Doc, Sheet, Slides, Form and Drive file titles + last editor | read-only metadata scope |
+| Slack | `slack` | message and channel cards | one shared bot connection + per-member identity link |
+| Dropbox | `dropbox` | share-link file cards | `/integrations/dropbox/{resolve,item,children,search,preview,content,thumbnail}` for the client file browser and embeds |
+
+OAuth app credentials are read from the environment, one pair per provider:
+
+```env
+INTEGRATION_JIRA_CLIENT_ID= / INTEGRATION_JIRA_CLIENT_SECRET=          # shared with Confluence via credentialsKey "atlassian"
+INTEGRATION_GOOGLE_CLIENT_ID= / INTEGRATION_GOOGLE_CLIENT_SECRET=      # separate Google app from GOOGLE_CLIENT_ID (SSO)
+INTEGRATION_SLACK_CLIENT_ID= / INTEGRATION_SLACK_CLIENT_SECRET=
+INTEGRATION_DROPBOX_CLIENT_ID= / INTEGRATION_DROPBOX_CLIENT_SECRET=
+```
+
+The callback URL to register with each provider is `<APP_URL>/api/integrations/oauth/<type>/callback`, e.g. `/api/integrations/oauth/google_docs/callback`. Google needs the `drive.metadata.readonly` restricted scope (app verification applies); Dropbox needs a **Full Dropbox** app with `files.metadata.read`, `files.content.read`, `sharing.read`, `account_info.read`.
+
+Notes:
+- Dropbox storage is gated on `integrations:advanced` in the client, so it is listed in `licence/feature-registry.ts` for self-hosted builds.
+- All four types are outside core's `CLOUD_INTEGRATION_TYPES`, so `CLOUD=true` hides them; self-hosted shows everything.
+- Dropbox storage needs no client work: the file browser and embed UI already ship in the OSS client.
 
 ---
 

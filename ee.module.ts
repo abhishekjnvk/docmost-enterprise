@@ -13,6 +13,7 @@ import { CustomCssModule } from './custom-css/custom-css.module';
 import { FaviconModule } from './favicon/favicon.module';
 import { DocumentImportModule } from './document-import/document-import.module';
 import { DocxExportModule } from './docx-export/docx-export.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { LicenceModule } from './licence/licence.module';
 import { McpModule } from './mcp/mcp.module';
 import { MfaModule } from './mfa/mfa.module';
@@ -50,6 +51,7 @@ import { TypesenseModule } from './typesense/typesense.module';
     TypesenseModule,
     MfaModule,
     LicenceModule,
+    IntegrationsModule,
     AccessOverviewModule,
     SsoModule,
     ScimModule,
@@ -81,6 +83,7 @@ import { TypesenseModule } from './typesense/typesense.module';
     TypesenseModule,
     MfaModule,
     LicenceModule,
+    IntegrationsModule,
     AccessOverviewModule,
     SsoModule,
     ScimModule,
