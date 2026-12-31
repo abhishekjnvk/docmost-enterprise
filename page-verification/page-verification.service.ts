@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import { Queue } from 'bullmq';
 import { InjectKysely } from 'nestjs-kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { sql } from 'kysely';
+import type { JsonArray } from '@docmost/db/types/db';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { Page, User, Workspace } from '@docmost/db/types/entity.types';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
@@ -33,6 +35,11 @@ import {
 } from '../../integrations/queue/constants/queue.constants';
 import { WsService } from '../../ws/ws.service';
 import {
+  PagePropertiesService,
+  diffPropertySnapshots,
+} from '../page-properties/page-properties.service';
+import type { PropertySnapshot } from '../page-properties/page-properties.types';
+import {
   CreateVerificationDto,
   ExpirationModeDto,
   PeriodUnitDto,
@@ -40,6 +47,7 @@ import {
   UpdateVerificationDto,
   VerificationListDto,
   VerificationPageIdDto,
+  VerifyPageDto,
 } from './dto/page-verification.dto';
 
 export interface UserRefResult {
@@ -51,6 +59,9 @@ export interface UserRefResult {
 export interface VerifierResult extends UserRefResult {
   email: string;
 }
+
+/** A page read with `includeRevision`, so it carries its row token. */
+type PageWithRevision = Page & { revision?: string };
 
 function addPeriod(baseDate: Date, amount: number, unit: PeriodUnitDto): Date {
   const next = new Date(baseDate.getTime());
@@ -126,6 +137,11 @@ function normalizeJsonContent(raw: unknown): Record<string, unknown> {
   return { type: 'doc', content: [] };
 }
 
+/** A jsonb array column, built by hand so the type stays `JsonArray`. */
+function propertySnapshotJson(snapshot: PropertySnapshot[]) {
+  return sql<JsonArray>`${JSON.stringify(snapshot ?? [])}::text::jsonb`;
+}
+
 function deepEqualJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a === null || b === null || a === undefined || b === undefined) {
@@ -169,6 +185,7 @@ export class PageVerificationService {
     @Optional()
     @InjectQueue(QueueName.NOTIFICATION_QUEUE)
     private readonly notificationQueue?: Queue,
+    @Optional() private readonly pageProperties?: PagePropertiesService,
   ) {}
 
   async getVerificationInfo(dto: VerificationPageIdDto, user: User) {
@@ -176,8 +193,28 @@ export class PageVerificationService {
     return this.buildVerificationInfo(page, user, canEdit);
   }
 
+  /**
+   * The token the reviewer confirms against: "this is the version I read".
+   * Read again when the review is opened, and echoed by verify, reject and
+   * setup so those decisions are refused if the page moved underneath them.
+   */
+  async getReviewRevision(dto: VerificationPageIdDto, user: User) {
+    const { page } = await this.resolveAccessiblePage(
+      dto.pageId,
+      user,
+      false,
+      true,
+    );
+    return { reviewRevision: await this.currentReviewRevision(page) };
+  }
+
   async getVerificationChanges(dto: VerificationPageIdDto, user: User) {
-    const { page } = await this.resolveAccessiblePage(dto.pageId, user, true);
+    const { page } = await this.resolveAccessiblePage(
+      dto.pageId,
+      user,
+      true,
+      true,
+    );
 
     const verification = await this.db
       .selectFrom('pageVerifications')
@@ -199,6 +236,8 @@ export class PageVerificationService {
     const currentContent = normalizeJsonContent(page.content);
     const currentTitle = page.title ?? null;
 
+    const currentProperties = await this.snapshotProperties(page.id);
+
     const [verifiedHistory, rejectedHistory] = await Promise.all([
       verification.verifiedHistoryId
         ? this.pageHistoryRepo.findById(verification.verifiedHistoryId, {
@@ -216,13 +255,20 @@ export class PageVerificationService {
       ? (() => {
           const baselineContent = normalizeJsonContent(verifiedHistory.content);
           const baselineTitle = verifiedHistory.title ?? null;
+          const documentChanged =
+            baselineTitle !== currentTitle ||
+            !deepEqualJson(baselineContent, currentContent);
+          const propertyChanges = diffPropertySnapshots(
+            verification.verifiedProperties as unknown as PropertySnapshot[],
+            currentProperties,
+          );
           return {
             historyId: verifiedHistory.id,
             title: baselineTitle,
             content: baselineContent,
-            hasChanges:
-              baselineTitle !== currentTitle ||
-              !deepEqualJson(baselineContent, currentContent),
+            hasChanges: documentChanged || propertyChanges.length > 0,
+            documentChanged,
+            propertyChanges,
             verifiedAt: verification.verifiedAt
               ? new Date(verification.verifiedAt).toISOString()
               : null,
@@ -237,13 +283,20 @@ export class PageVerificationService {
       ? (() => {
           const baselineContent = normalizeJsonContent(rejectedHistory.content);
           const baselineTitle = rejectedHistory.title ?? null;
+          const documentChanged =
+            baselineTitle !== currentTitle ||
+            !deepEqualJson(baselineContent, currentContent);
+          const propertyChanges = diffPropertySnapshots(
+            verification.rejectedProperties as unknown as PropertySnapshot[],
+            currentProperties,
+          );
           return {
             historyId: rejectedHistory.id,
             title: baselineTitle,
             content: baselineContent,
-            hasChanges:
-              baselineTitle !== currentTitle ||
-              !deepEqualJson(baselineContent, currentContent),
+            hasChanges: documentChanged || propertyChanges.length > 0,
+            documentChanged,
+            propertyChanges,
             rejectedAt: verification.rejectedAt
               ? new Date(verification.rejectedAt).toISOString()
               : null,
@@ -255,6 +308,7 @@ export class PageVerificationService {
       : null;
 
     return {
+      reviewRevision: await this.currentReviewRevision(page),
       type: verification.type as 'expiring' | 'qms',
       verified,
       rejected,
@@ -274,6 +328,7 @@ export class PageVerificationService {
       dto.pageId,
       user,
       true,
+      true,
     );
     const isSpaceAdmin = await this.isSpaceAdmin(user, page.spaceId);
     if (!canEdit && !isSpaceAdmin) {
@@ -282,6 +337,8 @@ export class PageVerificationService {
 
     const verifierIds = Array.from(new Set(dto.verifierIds));
     await this.assertValidWorkspaceUsers(verifierIds, page.workspaceId);
+    // the baseline snapshot is taken below, so it must still be the one reviewed
+    await this.assertReviewRevision(page, dto.reviewRevision);
 
     const type = dto.type ?? 'expiring';
     const mode: ExpirationModeDto | null =
@@ -320,6 +377,8 @@ export class PageVerificationService {
         verifiedHistoryId = baseline.id;
       }
 
+      const propertySnapshot = await this.snapshotProperties(page.id);
+
       const verification = await trx
         .insertInto('pageVerifications')
         .values({
@@ -341,6 +400,7 @@ export class PageVerificationService {
           verifiedById: type === 'expiring' ? user.id : null,
           expiresAt,
           verifiedHistoryId,
+          verifiedProperties: propertySnapshotJson(propertySnapshot),
           creatorId: user.id,
         })
         .returning('id')
@@ -455,10 +515,11 @@ export class PageVerificationService {
     await this.emitVerificationUpdated(page.spaceId, page.id);
   }
 
-  async verifyPage(dto: VerificationPageIdDto, user: User) {
+  async verifyPage(dto: VerifyPageDto, user: User) {
     const { page, canEdit } = await this.resolveAccessiblePage(
       dto.pageId,
       user,
+      true,
       true,
     );
 
@@ -480,8 +541,13 @@ export class PageVerificationService {
     if (!isVerifier && !(isSpaceAdmin && canEdit)) {
       throw new ForbiddenException('Only assigned verifiers can verify this page');
     }
+    // the snapshot written below is the one being confirmed as correct
+    await this.assertReviewRevision(page, dto.reviewRevision);
 
     const now = new Date();
+    // what the verifier is signing off on, properties included
+    const propertySnapshot = await this.snapshotProperties(page.id);
+
     if (existing.type === 'qms') {
       if (existing.status !== VerificationStatus.IN_APPROVAL) {
         throw new BadRequestException(
@@ -508,6 +574,7 @@ export class PageVerificationService {
             rejectionComment: null,
             rejectedHistoryId: null,
             verifiedHistoryId: snapshot.id,
+            verifiedProperties: propertySnapshotJson(propertySnapshot),
             updatedAt: now,
           })
           .where('id', '=', existing.id)
@@ -551,6 +618,7 @@ export class PageVerificationService {
             invalidatedAt: null,
             invalidatedById: null,
             verifiedHistoryId: snapshot.id,
+            verifiedProperties: propertySnapshotJson(propertySnapshot),
             updatedAt: now,
           })
           .where('id', '=', existing.id)
@@ -636,6 +704,7 @@ export class PageVerificationService {
       dto.pageId,
       user,
       true,
+      true,
     );
 
     const existing = await this.db
@@ -662,8 +731,10 @@ export class PageVerificationService {
     if (!isVerifier && !(isSpaceAdmin && canEdit)) {
       throw new ForbiddenException('Only assigned verifiers can reject approval');
     }
+    await this.assertReviewRevision(page, dto.reviewRevision);
 
     const now = new Date();
+    const propertySnapshot = await this.snapshotProperties(page.id);
     await this.db.transaction().execute(async (trx) => {
       const rejectedSnapshot = await this.pageHistoryRepo.saveHistory(page, {
         contributorIds: page.contributorIds ?? [],
@@ -678,6 +749,7 @@ export class PageVerificationService {
           rejectedById: user.id,
           rejectionComment: dto.comment?.trim() || null,
           rejectedHistoryId: rejectedSnapshot.id,
+          rejectedProperties: propertySnapshotJson(propertySnapshot),
           updatedAt: now,
         })
         .where('id', '=', existing.id)
@@ -872,12 +944,22 @@ export class PageVerificationService {
     };
   }
 
+  /** Empty when the properties module is not bundled. */
+  private async snapshotProperties(pageId: string): Promise<PropertySnapshot[]> {
+    if (!this.pageProperties) return [];
+    return this.pageProperties.snapshot(pageId);
+  }
+
   private async resolveAccessiblePage(
     pageId: string,
     user: User,
     includeContent = false,
-  ): Promise<{ page: Page; canEdit: boolean }> {
-    const page = await this.pageRepo.findById(pageId, { includeContent });
+    includeRevision = false,
+  ): Promise<{ page: PageWithRevision; canEdit: boolean }> {
+    const page = await this.pageRepo.findById(pageId, {
+      includeContent,
+      includeRevision,
+    });
     if (!page || page.workspaceId !== user.workspaceId || page.deletedAt) {
       throw new NotFoundException('Page not found');
     }
@@ -886,6 +968,35 @@ export class PageVerificationService {
       await this.pageAccessService.validateCanViewWithPermissions(page, user);
 
     return { page, canEdit };
+  }
+
+  /**
+   * The page row token, as selected by `includeRevision` (see PageRepo), plus a
+   * digest of the property columns: property writes leave the page row alone,
+   * yet they change what the reviewer was looking at all the same.
+   */
+  private async currentReviewRevision(
+    page: PageWithRevision,
+  ): Promise<string | null> {
+    if (!page.revision) return null;
+    const properties = this.pageProperties
+      ? await this.pageProperties.stateRevision(page.id)
+      : '0:0:0';
+    return `${page.revision}:${properties}`;
+  }
+
+  private async assertReviewRevision(
+    page: PageWithRevision,
+    reviewRevision?: string,
+  ): Promise<void> {
+    // callers without a token (API keys, older clients) are not compared
+    if (!reviewRevision || !page.revision) return;
+    const current = await this.currentReviewRevision(page);
+    if (reviewRevision !== current) {
+      throw new ConflictException(
+        'The page changed since it was reviewed. Review the latest version and try again.',
+      );
+    }
   }
 
   private async isSpaceAdmin(user: User, spaceId: string): Promise<boolean> {

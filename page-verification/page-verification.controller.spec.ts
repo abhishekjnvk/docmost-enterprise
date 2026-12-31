@@ -1,4 +1,8 @@
-import { ForbiddenException, ValidationPipe } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  ValidationPipe,
+} from '@nestjs/common';
 import {
   FastifyAdapter,
   NestFastifyApplication,
@@ -20,6 +24,7 @@ describe('PageVerificationController & PageVerificationService', () => {
         rejected: null,
         current: { title: 'Doc', content: { type: 'doc' } },
       })),
+      getReviewRevision: jest.fn(async () => ({ reviewRevision: 'rev-1' })),
       createVerification: jest.fn(async (dto) => ({
         status: dto.type === 'qms' ? 'draft' : 'verified',
       })),
@@ -110,15 +115,20 @@ describe('PageVerificationController & PageVerificationService', () => {
 
       for (const [url, payload] of [
         ['/pages/verification-changes', { pageId: 'slug123' }],
+        ['/pages/verification-revision', { pageId: 'slug123' }],
         [
           '/pages/update-verification',
           { pageId: 'slug123', mode: 'indefinite' },
         ],
-        ['/pages/verify', { pageId: 'slug123' }],
+        ['/pages/verify', { pageId: 'slug123', reviewRevision: 'rev-1' }],
         ['/pages/submit-for-approval', { pageId: 'slug123' }],
         [
           '/pages/reject-approval',
-          { pageId: 'slug123', comment: 'Needs update' },
+          {
+            pageId: 'slug123',
+            comment: 'Needs update',
+            reviewRevision: 'rev-1',
+          },
         ],
         ['/pages/mark-obsolete', { pageId: 'slug123' }],
         ['/pages/delete-verification', { pageId: 'slug123' }],
@@ -127,6 +137,64 @@ describe('PageVerificationController & PageVerificationService', () => {
         const res = await app.inject({ method: 'POST', url, payload });
         expect(res.statusCode).toBe(200);
       }
+    });
+
+    it('registers every path the verification client calls', async () => {
+      const verifierId = '01950000-0000-7000-8000-000000000002';
+      // mirrors apps/client/src/ee/page-verification/services/page-verification-service.ts
+      const clientCalls: Array<[string, Record<string, unknown>]> = [
+        ['/pages/verification-info', { pageId: 'slug123' }],
+        ['/pages/verification-changes', { pageId: 'slug123' }],
+        ['/pages/properties/verification-changes', { pageId: 'slug123' }],
+        ['/pages/verification-revision', { pageId: 'slug123' }],
+        [
+          '/pages/create-verification',
+          { pageId: 'slug123', verifierIds: [verifierId] },
+        ],
+        ['/pages/update-verification', { pageId: 'slug123' }],
+        ['/pages/delete-verification', { pageId: 'slug123' }],
+        [
+          '/pages/verify',
+          { pageId: 'slug123', reviewRevision: 'rev-1' },
+        ],
+        ['/pages/submit-for-approval', { pageId: 'slug123' }],
+        ['/pages/reject-approval', { pageId: 'slug123' }],
+        ['/pages/mark-obsolete', { pageId: 'slug123' }],
+        ['/pages/verifications', {}],
+      ];
+
+      for (const [url, payload] of clientCalls) {
+        const res = await app.inject({ method: 'POST', url, payload });
+        expect({ url, status: res.statusCode }).toEqual({ url, status: 200 });
+      }
+    });
+
+    it('passes the reviewed revision through to verify and rejects a malformed one', async () => {
+      const verify = await app.inject({
+        method: 'POST',
+        url: '/pages/verify',
+        payload: { pageId: 'slug123', reviewRevision: 'rev-1' },
+      });
+      expect(verify.statusCode).toBe(200);
+      expect(service.verifyPage).toHaveBeenCalledWith(
+        expect.objectContaining({ pageId: 'slug123', reviewRevision: 'rev-1' }),
+        expect.anything(),
+      );
+
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/pages/verify',
+        payload: { pageId: 'slug123', reviewRevision: 42 },
+      });
+      expect(invalid.statusCode).toBe(400);
+
+      const revision = await app.inject({
+        method: 'POST',
+        url: '/pages/verification-revision',
+        payload: { pageId: 'slug123' },
+      });
+      expect(revision.statusCode).toBe(200);
+      expect(revision.json()).toEqual({ reviewRevision: 'rev-1' });
     });
   });
 
@@ -142,8 +210,13 @@ describe('PageVerificationController & PageVerificationService', () => {
       canEdit?: boolean;
       isSpaceAdmin?: boolean;
       page?: any;
+      revision?: string;
       verifiedHistory?: any;
       rejectedHistory?: any;
+      properties?: {
+        stateRevision(pageId: string): Promise<string>;
+        snapshot(pageId: string): Promise<unknown[]>;
+      };
     }) {
       const updates: any[] = [];
       const inserts: any[] = [];
@@ -233,7 +306,14 @@ describe('PageVerificationController & PageVerificationService', () => {
       };
 
       const pageRepo: any = {
-        findById: jest.fn(async () => defaultPage),
+        findById: jest.fn(
+          async (_pageId: string, opts?: { includeRevision?: boolean }) => ({
+            ...defaultPage,
+            ...(opts?.includeRevision
+              ? { revision: options.revision ?? 'rev-1' }
+              : {}),
+          }),
+        ),
       };
       const pageHistoryRepo: any = {
         saveHistory: jest.fn(async () => ({ id: 'hist-new' })),
@@ -269,6 +349,9 @@ describe('PageVerificationController & PageVerificationService', () => {
         spaceMemberRepo,
         pageAccessService,
         spaceAbility,
+        undefined,
+        undefined,
+        options.properties as any,
       );
 
       return { svc, updates, inserts, pageHistoryRepo };
@@ -385,6 +468,162 @@ describe('PageVerificationController & PageVerificationService', () => {
 
       const res = await svc.getVerificationChanges({ pageId: 'page-1' }, alice);
       expect(res.verified?.hasChanges).toBe(false);
+      // the comparison and the confirmation must refer to the same snapshot
+      expect(res.reviewRevision).toBe('rev-1:0:0:0');
+    });
+
+    it('hands out the revision of the version being reviewed', async () => {
+      const { svc } = makeMockService({
+        verifiers: [alice],
+        revision: 'rev-42',
+      });
+
+      await expect(
+        svc.getReviewRevision({ pageId: 'page-1' }, alice),
+      ).resolves.toEqual({ reviewRevision: 'rev-42:0:0:0' });
+    });
+
+    it('refuses decisions made against a page that changed since review', async () => {
+      const { svc } = makeMockService({
+        verifiers: [alice],
+        revision: 'rev-new',
+        verificationRow: {
+          id: 'ver-1',
+          pageId: 'page-1',
+          type: 'qms',
+          status: 'in_approval',
+          mode: null,
+          periodAmount: null,
+          periodUnit: null,
+          verifiedAt: null,
+          verifiedById: null,
+          expiresAt: null,
+          requestedAt: new Date(),
+          requestedById: 'u1',
+          rejectedAt: null,
+          rejectedById: null,
+          rejectionComment: null,
+          invalidatedAt: null,
+          invalidatedById: null,
+          verifiedHistoryId: null,
+          rejectedHistoryId: null,
+        },
+      });
+
+      await expect(
+        svc.verifyPage({ pageId: 'page-1', reviewRevision: 'rev-old' }, alice),
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        svc.rejectApproval(
+          { pageId: 'page-1', reviewRevision: 'rev-old', comment: 'Outdated' },
+          alice,
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      await expect(
+        svc.verifyPage({ pageId: 'page-1', reviewRevision: 'rev-new:0:0:0' }, alice),
+      ).resolves.toBeTruthy();
+    });
+
+    it('refuses expiring setup against a page that changed since review', async () => {
+      const { svc } = makeMockService({
+        verifiers: [alice],
+        revision: 'rev-new',
+      });
+
+      await expect(
+        svc.createVerification(
+          {
+            pageId: 'page-1',
+            type: 'expiring',
+            verifierIds: ['u1'],
+            reviewRevision: 'rev-old',
+          },
+          alice,
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('refuses a decision whose properties changed after the review', async () => {
+      const { svc } = makeMockService({
+        verifiers: [alice],
+        revision: 'rev-1',
+        properties: {
+          stateRevision: async () => '2:4:1700000000',
+          snapshot: async () => [],
+        },
+        verificationRow: {
+          id: 'ver-1',
+          pageId: 'page-1',
+          type: 'expiring',
+          status: null,
+          mode: 'indefinite',
+          periodAmount: null,
+          periodUnit: null,
+          verifiedAt: new Date('2026-11-01T00:00:00Z'),
+          verifiedById: 'u1',
+          expiresAt: null,
+          requestedAt: null,
+          requestedById: null,
+          rejectedAt: null,
+          rejectedById: null,
+          rejectionComment: null,
+          invalidatedAt: null,
+          invalidatedById: null,
+          verifiedHistoryId: null,
+          rejectedHistoryId: null,
+        },
+      });
+
+      await expect(
+        svc.getReviewRevision({ pageId: 'page-1' }, alice),
+      ).resolves.toEqual({ reviewRevision: 'rev-1:2:4:1700000000' });
+
+      await expect(
+        svc.verifyPage(
+          { pageId: 'page-1', reviewRevision: 'rev-1:1:3:1699999999' },
+          alice,
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      await expect(
+        svc.verifyPage(
+          { pageId: 'page-1', reviewRevision: 'rev-1:2:4:1700000000' },
+          alice,
+        ),
+      ).resolves.toBeTruthy();
+    });
+
+    it('still decides for callers that send no revision', async () => {
+      const { svc } = makeMockService({
+        verifiers: [alice],
+        revision: 'rev-new',
+        verificationRow: {
+          id: 'ver-1',
+          pageId: 'page-1',
+          type: 'qms',
+          status: 'in_approval',
+          mode: null,
+          periodAmount: null,
+          periodUnit: null,
+          verifiedAt: null,
+          verifiedById: null,
+          expiresAt: null,
+          requestedAt: new Date(),
+          requestedById: 'u1',
+          rejectedAt: null,
+          rejectedById: null,
+          rejectionComment: null,
+          invalidatedAt: null,
+          invalidatedById: null,
+          verifiedHistoryId: null,
+          rejectedHistoryId: null,
+        },
+      });
+
+      await expect(
+        svc.verifyPage({ pageId: 'page-1' }, alice),
+      ).resolves.toBeTruthy();
     });
   });
 });

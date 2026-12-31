@@ -24,10 +24,27 @@ export class VerificationPageIdDto {
   pageId: string;
 }
 
+/**
+ * A token for the page state the reviewer was looking at, as handed out by
+ * `verification-revision`. Decisions that carry a stale token are refused, so a
+ * page cannot be verified or approved on a snapshot nobody reviewed.
+ */
+export class VerifyPageDto extends VerificationPageIdDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  reviewRevision?: string;
+}
+
 export class CreateVerificationDto {
   @IsString()
   @IsNotEmpty()
   pageId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  reviewRevision?: string;
 
   @IsOptional()
   @IsIn(['expiring', 'qms'])
@@ -93,6 +110,11 @@ export class RejectApprovalDto {
   @IsString()
   @IsNotEmpty()
   pageId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  reviewRevision?: string;
 
   @IsOptional()
   @IsString()

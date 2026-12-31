@@ -17,6 +17,7 @@ import {
   UpdateVerificationDto,
   VerificationListDto,
   VerificationPageIdDto,
+  VerifyPageDto,
 } from './dto/page-verification.dto';
 import { PageVerificationService } from './page-verification.service';
 
@@ -45,6 +46,31 @@ export class PageVerificationController {
     @AuthUser() user: User,
   ) {
     return this.pageVerificationService.getVerificationChanges(dto, user);
+  }
+
+  /**
+   * The review dialog asks for this path instead of `verification-changes` once
+   * page properties are licensed. Both hand back the same comparison, property
+   * diffs included; they stay separate paths because the client picks one.
+   */
+  @ApiKeyScope('read')
+  @HttpCode(HttpStatus.OK)
+  @Post('properties/verification-changes')
+  async getPropertyVerificationChanges(
+    @Body() dto: VerificationPageIdDto,
+    @AuthUser() user: User,
+  ) {
+    return this.pageVerificationService.getVerificationChanges(dto, user);
+  }
+
+  @ApiKeyScope('read')
+  @HttpCode(HttpStatus.OK)
+  @Post('verification-revision')
+  async getReviewRevision(
+    @Body() dto: VerificationPageIdDto,
+    @AuthUser() user: User,
+  ) {
+    return this.pageVerificationService.getReviewRevision(dto, user);
   }
 
   @HttpCode(HttpStatus.OK)
@@ -76,10 +102,7 @@ export class PageVerificationController {
 
   @HttpCode(HttpStatus.OK)
   @Post('verify')
-  async verifyPage(
-    @Body() dto: VerificationPageIdDto,
-    @AuthUser() user: User,
-  ) {
+  async verifyPage(@Body() dto: VerifyPageDto, @AuthUser() user: User) {
     return this.pageVerificationService.verifyPage(dto, user);
   }
 

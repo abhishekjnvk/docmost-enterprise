@@ -19,6 +19,7 @@ import { McpModule } from './mcp/mcp.module';
 import { MfaModule } from './mfa/mfa.module';
 import { OAuthModule } from './oauth/oauth.module';
 import { PagePermissionModule } from './page-permission/page-permission.module';
+import { PagePropertiesModule } from './page-properties/page-properties.module';
 import { PageVerificationModule } from './page-verification/page-verification.module';
 import { PdfExportModule } from './pdf-export/pdf-export.module';
 import { PersonalSpaceModule } from './personal-space/personal-space.module';
@@ -39,6 +40,7 @@ import { TypesenseModule } from './typesense/typesense.module';
     BaseModule,
     ApiKeyModule,
     PageVerificationModule,
+    PagePropertiesModule,
     AiModule,
     AiChatModule,
     McpModule,
@@ -71,6 +73,7 @@ import { TypesenseModule } from './typesense/typesense.module';
     BaseModule,
     ApiKeyModule,
     PageVerificationModule,
+    PagePropertiesModule,
     AiModule,
     AiChatModule,
     McpModule,

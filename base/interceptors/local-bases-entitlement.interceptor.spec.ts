@@ -14,6 +14,7 @@ const EXPECTED_FEATURES = [
   'bases:timeline',
   'api:keys',
   'page:verification',
+  'page:properties',
   'ai',
   'ai:controls',
   'mcp',

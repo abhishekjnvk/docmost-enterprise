@@ -16,6 +16,7 @@ export const LOCAL_ENTERPRISE_FEATURES: FeatureKey[] = [
   Feature.BASE_TIMELINE,
   Feature.API_KEYS,
   Feature.PAGE_VERIFICATION,
+  Feature.PAGE_PROPERTIES,
   Feature.AI,
   Feature.AI_CONTROLS,
   Feature.MCP,
