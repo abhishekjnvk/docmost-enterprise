@@ -1,4 +1,5 @@
 import type { BasePropertyType, BaseViewType } from '../base.types';
+import { asJsonObject } from '../base.types';
 
 /**
  * A timeline paints each row as a bar, and a bar shows the fields the view
@@ -106,7 +107,7 @@ export function viewWithDefaultFields<T extends { type: string; config: any }>(
 ): T {
   if (!isCardViewType(view.type)) return view;
 
-  const config = (view.config ?? {}) as Record<string, unknown>;
+  const config = asJsonObject(view.config);
   const shownInTable = tableColumnIds(view.type, config);
 
   if (Array.isArray(config.visiblePropertyIds)) {

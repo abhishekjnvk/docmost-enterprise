@@ -541,7 +541,7 @@ export class ScimService {
           if (val.userName) updates.email = String(val.userName).toLowerCase();
           if (val.externalId) updates.scimExternalId = String(val.externalId);
         } else if (path === 'active') {
-          updates.deactivatedAt = Boolean(val) ? null : new Date();
+          updates.deactivatedAt = val ? null : new Date();
         } else if (path === 'displayName') {
           updates.name = String(val);
         } else if (path === 'userName') {

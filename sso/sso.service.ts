@@ -48,6 +48,7 @@ import { DomainService } from '../../integrations/environment/domain.service';
 import { EnvironmentService } from '../../integrations/environment/environment.service';
 import { LicenseCheckService } from '../../integrations/environment/license-check.service';
 import { MfaService } from '../mfa/services/mfa.service';
+import { asJsonObject } from '../base/base.types';
 import {
   CreateSsoProviderDto,
   LdapLoginDto,
@@ -737,7 +738,9 @@ export class SsoService {
 
       await client.bind(entry.dn, dto.password);
 
-      const attrs = (provider.ldapUserAttributes as Record<string, string>) ?? {};
+      const attrs = asJsonObject(
+        provider.ldapUserAttributes,
+      ) as Record<string, string>;
       const emailAttr = attrs.email || 'mail';
       const nameAttr = attrs.name || 'cn';
       const email = String(entry[emailAttr] || dto.username || '').trim();

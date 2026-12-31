@@ -224,7 +224,7 @@ export class AuditService implements IAuditService {
   ) {
     this.ensureCanManageAudit(user, workspace);
 
-    let query = this.db
+    const query = this.db
       .selectFrom('audit')
       .leftJoin('users as actor', 'actor.id', 'audit.actorId')
       .select([

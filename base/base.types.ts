@@ -5,6 +5,23 @@ export function toJsonb(value: unknown) {
   return sql<Json>`${JSON.stringify(value ?? {})}::text::jsonb`;
 }
 
+/**
+ * jsonb arrays arrive as arrays, but rows written before a jsonb encoding fix can
+ * hold the JSON text instead. Accept both so old rows keep working.
+ */
+export function asStringArray(value: unknown, fallback: string[] = []): string[] {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      // not JSON, fall through
+    }
+  }
+  return fallback;
+}
+
 export function asJsonObject(value: unknown): Record<string, unknown> {
   if (typeof value === 'string') {
     try {

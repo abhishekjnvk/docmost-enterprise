@@ -5,10 +5,11 @@ import {
   HttpStatus,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { FastifyRequest } from 'fastify';
+import { FastifyReply, FastifyRequest } from 'fastify';
 import { User, Workspace } from '@docmost/db/types/entity.types';
 import { AuthUser } from '../../common/decorators/auth-user.decorator';
 import { AuthWorkspace } from '../../common/decorators/auth-workspace.decorator';
@@ -78,8 +79,11 @@ export class OAuthController {
   async token(
     @Body() dto: TokenRequestDto,
     @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) res: FastifyReply,
     @AuthWorkspace() workspace: Workspace,
   ) {
+    res.header('Cache-Control', 'no-store');
+    res.header('Pragma', 'no-cache');
     return this.oauthService.exchangeToken(
       dto,
       req.headers.authorization,
@@ -93,8 +97,11 @@ export class OAuthController {
   @Post('revoke')
   async revoke(
     @Body() dto: RevokeTokenDto,
+    @Res({ passthrough: true }) res: FastifyReply,
     @AuthWorkspace() workspace: Workspace,
   ) {
+    res.header('Cache-Control', 'no-store');
+    res.header('Pragma', 'no-cache');
     await this.oauthService.revokeToken(dto.token, workspace);
     return {};
   }

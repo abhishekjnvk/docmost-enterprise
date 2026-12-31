@@ -138,6 +138,23 @@ function normalizeJsonContent(raw: unknown): Record<string, unknown> {
 }
 
 /** A jsonb array column, built by hand so the type stays `JsonArray`. */
+/**
+ * The jsonb column always holds an array, but a legacy row can hold its JSON
+ * text; parse it instead of handing a string to the diff.
+ */
+function asPropertySnapshots(value: unknown): PropertySnapshot[] {
+  if (Array.isArray(value)) return value as PropertySnapshot[];
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed as PropertySnapshot[];
+    } catch {
+      // not JSON, fall through
+    }
+  }
+  return [];
+}
+
 function propertySnapshotJson(snapshot: PropertySnapshot[]) {
   return sql<JsonArray>`${JSON.stringify(snapshot ?? [])}::text::jsonb`;
 }
@@ -259,7 +276,7 @@ export class PageVerificationService {
             baselineTitle !== currentTitle ||
             !deepEqualJson(baselineContent, currentContent);
           const propertyChanges = diffPropertySnapshots(
-            verification.verifiedProperties as unknown as PropertySnapshot[],
+            asPropertySnapshots(verification.verifiedProperties),
             currentProperties,
           );
           return {
@@ -287,7 +304,7 @@ export class PageVerificationService {
             baselineTitle !== currentTitle ||
             !deepEqualJson(baselineContent, currentContent);
           const propertyChanges = diffPropertySnapshots(
-            verification.rejectedProperties as unknown as PropertySnapshot[],
+            asPropertySnapshots(verification.rejectedProperties),
             currentProperties,
           );
           return {

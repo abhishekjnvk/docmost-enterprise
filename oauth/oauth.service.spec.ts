@@ -78,6 +78,9 @@ describe('OAuthService & OAuthStrategyService', () => {
       updateTable: jest.fn((table: string) => ({
         set: jest.fn((vals: any) => ({
           where: jest.fn().mockReturnThis(),
+          returning: jest.fn(() => ({
+            executeTakeFirst: async () => ({ id: 'code-1' }),
+          })),
           execute: jest.fn(async () => {
             if (table === 'oauthAuthorizationCodes' && savedCodeRow) {
               savedCodeRow = { ...savedCodeRow, ...vals };
@@ -99,7 +102,10 @@ describe('OAuthService & OAuthStrategyService', () => {
     const oauthService = new OAuthService(
       dbMock,
       jwtService,
-      { getUrl: () => 'http://localhost:3001' } as any,
+      {
+        getUrl: () => 'http://localhost:3001',
+        getWorkspaceUrl: () => 'http://localhost:3001',
+      } as any,
       { hasFeature: () => false } as any,
       { log: jest.fn(), logWithContext: jest.fn() } as any,
     );
@@ -140,9 +146,9 @@ describe('OAuthService & OAuthStrategyService', () => {
     const code = redirectUrl.searchParams.get('code')!;
     expect(code).toBeTruthy();
 
-    // Wrong verifier rejects
-    await expect(
-      oauthService.exchangeToken(
+    // Wrong verifier rejects with an RFC 6749 error code
+    const verifierError: any = await oauthService
+      .exchangeToken(
         {
           grant_type: 'authorization_code',
           code,
@@ -151,8 +157,12 @@ describe('OAuthService & OAuthStrategyService', () => {
         },
         undefined,
         workspace,
-      ),
-    ).rejects.toThrow('Invalid PKCE code_verifier');
+      )
+      .catch((err) => err);
+    expect(verifierError.getResponse()).toMatchObject({
+      error: 'invalid_grant',
+      error_description: 'Invalid PKCE code_verifier',
+    });
 
     // Valid verifier issues tokens
     const tokenRes = await oauthService.exchangeToken(
@@ -175,6 +185,10 @@ describe('OAuthService & OAuthStrategyService', () => {
       { findById: jest.fn(async () => ({ id: 'u1', deletedAt: null })) } as any,
       { findById: jest.fn(async () => workspace) } as any,
       { hasFeature: () => false } as any,
+      {
+        getUrl: () => 'http://localhost:3001',
+        getWorkspaceUrl: () => 'http://localhost:3001',
+      } as any,
     );
 
     const authResult = await strategySvc.validateOAuthToken(

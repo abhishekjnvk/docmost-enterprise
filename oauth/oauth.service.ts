@@ -24,7 +24,7 @@ import {
 } from '../../integrations/audit/audit.service';
 import { DomainService } from '../../integrations/environment/domain.service';
 import { LicenseCheckService } from '../../integrations/environment/license-check.service';
-import { toJsonb } from '../base/base.types';
+import { asStringArray, toJsonb } from '../base/base.types';
 import {
   ApproveAuthorizationDto,
   AuthorizeInfoDto,
@@ -45,39 +45,56 @@ function sha256Base64Url(val: string): string {
   return createHash('sha256').update(val).digest('base64url');
 }
 
+// schemes a browser or native host would execute instead of redirecting
+const BLOCKED_REDIRECT_SCHEMES = new Set([
+  'javascript:',
+  'data:',
+  'file:',
+  'vbscript:',
+  'about:',
+  'blob:',
+]);
+
 function isValidRedirectUri(raw: string): boolean {
   try {
     const u = new URL(raw);
+    if (BLOCKED_REDIRECT_SCHEMES.has(u.protocol)) return false;
     if (u.protocol === 'https:') return true;
-    if (u.protocol === 'http:' && isLoopbackHost(u.hostname)) {
-      return true;
-    }
-    return false;
+    // plain http is only safe back to the user's own machine
+    if (u.protocol === 'http:') return isLoopbackHost(u.hostname);
+    // RFC 8252 7.1: native apps use a private-use scheme (cursor://, vscode://,
+    // com.example.app://). It is only ever handed back to the requesting client.
+    return u.protocol.endsWith(':') && u.protocol.length > 1;
   } catch {
     return false;
   }
 }
 
+/** RFC 6749 5.2 error codes; clients branch on `error`, not on the message. */
+function oauthErrorBody(
+  error:
+    | 'invalid_request'
+    | 'invalid_client'
+    | 'invalid_grant'
+    | 'unsupported_grant_type'
+    | 'invalid_scope',
+  description: string,
+) {
+  return { error, error_description: description };
+}
+
+const PKCE_CHALLENGE_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  if (left.length !== right.length) return false;
+  return timingSafeEqual(left, right);
+}
+
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   return host === 'localhost' || host === '127.0.0.1' || host === '::1';
-}
-
-/**
- * jsonb arrays come back as arrays, but rows written before the jsonb encoding
- * fix can hold a JSON string. Accept both so old rows keep working.
- */
-function toStringArray(value: unknown, fallback: string[] = []): string[] {
-  if (Array.isArray(value)) return value.map(String);
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value);
-      if (Array.isArray(parsed)) return parsed.map(String);
-    } catch {
-      // not JSON, fall through
-    }
-  }
-  return fallback;
 }
 
 /**
@@ -113,7 +130,9 @@ export class OAuthService {
   }
 
   getAuthorizationServerMetadata(workspace: Workspace) {
-    const issuer = this.domainService.getUrl(workspace?.hostname);
+    // getWorkspaceUrl honors a workspace custom domain, so the issuer matches
+    // the URL the client actually talks to.
+    const issuer = this.domainService.getWorkspaceUrl(workspace);
     return {
       issuer,
       authorization_endpoint: `${issuer}/oauth/consent`,
@@ -133,7 +152,7 @@ export class OAuthService {
   }
 
   getProtectedResourceMetadata(workspace: Workspace, isMcp = false) {
-    const base = this.domainService.getUrl(workspace?.hostname);
+    const base = this.domainService.getWorkspaceUrl(workspace);
     return {
       resource: isMcp ? `${base}/mcp` : base,
       authorization_servers: [base],
@@ -250,7 +269,7 @@ export class OAuthService {
       throw new NotFoundException('OAuth client not found');
     }
 
-    const uris = toStringArray(client.redirectUris);
+    const uris = asStringArray(client.redirectUris);
     if (!uris.some((uri) => redirectUriMatches(uri, redirectUri))) {
       throw new BadRequestException('redirect_uri mismatch');
     }
@@ -261,8 +280,33 @@ export class OAuthService {
   private readClientScopes(client: {
     scopes?: unknown;
   }): string[] | undefined {
-    const scopes = toStringArray(client.scopes ?? []);
+    const scopes = asStringArray(client.scopes ?? []);
     return scopes.length > 0 ? scopes : undefined;
+  }
+
+  /**
+   * PKCE is mandatory (OAuth 2.1 / MCP authorization). Only S256 is accepted,
+   * matching code_challenge_methods_supported in the discovery document.
+   */
+  private assertPkce(
+    challenge?: string,
+    method?: string,
+  ): asserts challenge is string {
+    if (!challenge) {
+      throw new BadRequestException(
+        oauthErrorBody('invalid_request', 'code_challenge is required (PKCE)'),
+      );
+    }
+    if (method !== 'S256') {
+      throw new BadRequestException(
+        oauthErrorBody('invalid_request', 'code_challenge_method must be S256'),
+      );
+    }
+    if (!PKCE_CHALLENGE_PATTERN.test(challenge)) {
+      throw new BadRequestException(
+        oauthErrorBody('invalid_request', 'Invalid code_challenge'),
+      );
+    }
   }
 
   async getAuthorizeInfo(dto: AuthorizeInfoDto, workspace: Workspace) {
@@ -270,6 +314,8 @@ export class OAuthService {
     if (dto.response_type !== 'code') {
       throw new BadRequestException('Only response_type=code is supported');
     }
+    // fail on the consent page itself instead of after the user approves
+    this.assertPkce(dto.code_challenge, dto.code_challenge_method);
 
     const client = await this.loadValidatedClient(
       dto.client_id,
@@ -301,13 +347,14 @@ export class OAuthService {
       dto.redirect_uri,
       workspace.id,
     );
-
     const redirect = new URL(dto.redirect_uri);
     if (!dto.approved) {
       redirect.searchParams.set('error', 'access_denied');
       if (dto.state) redirect.searchParams.set('state', dto.state);
       return { redirectUrl: redirect.toString() };
     }
+
+    this.assertPkce(dto.code_challenge, dto.code_challenge_method);
 
     const allowedScopes = this.normalizeScopes(
       dto.scope,
@@ -335,8 +382,8 @@ export class OAuthService {
           workspaceId: workspace.id,
           scopes: toJsonb(finalScopes),
           redirectUri: dto.redirect_uri,
-          codeChallenge: dto.code_challenge ?? null,
-          codeChallengeMethod: dto.code_challenge_method ?? null,
+          codeChallenge: dto.code_challenge,
+          codeChallengeMethod: 'S256',
           expiresAt,
         })
         .execute();
@@ -417,7 +464,7 @@ export class OAuthService {
     workspace: Workspace,
   ): string {
     const base = this.domainService
-      .getUrl(workspace.hostname)
+      .getWorkspaceUrl(workspace)
       .replace(/\/$/, '');
     if (!resource) {
       return base;
@@ -425,7 +472,9 @@ export class OAuthService {
 
     const normalized = resource.replace(/\/$/, '');
     if (normalized !== base && normalized !== `${base}/mcp`) {
-      throw new BadRequestException('Invalid resource');
+      throw new BadRequestException(
+        oauthErrorBody('invalid_request', 'Invalid resource'),
+      );
     }
     return normalized;
   }
@@ -451,7 +500,7 @@ export class OAuthService {
       grantId: opts.grantId,
       scope: opts.scopes.join(' '),
       aud: opts.audience,
-      iss: this.domainService.getUrl(opts.workspace.hostname),
+      iss: this.domainService.getWorkspaceUrl(opts.workspace),
       jti,
       type: JwtType.OAUTH_ACCESS,
     };
@@ -488,6 +537,30 @@ export class OAuthService {
     };
   }
 
+  private async authenticateClient(
+    client: { id: string; secretHash?: string | null },
+    creds: { clientId?: string; clientSecret?: string },
+  ): Promise<void> {
+    if (creds.clientId && creds.clientId !== client.id) {
+      throw new UnauthorizedException(
+        oauthErrorBody('invalid_client', 'Client mismatch'),
+      );
+    }
+    if (!client.secretHash) {
+      return;
+    }
+    const expected = Buffer.from(client.secretHash, 'hex');
+    const actual = Buffer.from(sha256Hex(creds.clientSecret ?? ''), 'hex');
+    if (
+      expected.length !== actual.length ||
+      !timingSafeEqual(expected, actual)
+    ) {
+      throw new UnauthorizedException(
+        oauthErrorBody('invalid_client', 'Invalid client credentials'),
+      );
+    }
+  }
+
   async exchangeToken(
     dto: TokenRequestDto,
     authHeader: string | undefined,
@@ -499,7 +572,9 @@ export class OAuthService {
 
     if (dto.grant_type === 'authorization_code') {
       if (!dto.code || !dto.redirect_uri) {
-        throw new BadRequestException('code and redirect_uri are required');
+        throw new BadRequestException(
+          oauthErrorBody('invalid_request', 'code and redirect_uri are required'),
+        );
       }
 
       const codeRow = await this.db
@@ -509,19 +584,27 @@ export class OAuthService {
         .where('workspaceId', '=', workspace.id)
         .executeTakeFirst();
 
-      if (
-        !codeRow ||
-        codeRow.consumedAt ||
-        new Date(codeRow.expiresAt) <= new Date()
-      ) {
-        throw new BadRequestException('Invalid or expired authorization code');
+      if (!codeRow || new Date(codeRow.expiresAt) <= new Date()) {
+        throw new BadRequestException(
+          oauthErrorBody('invalid_grant', 'Invalid or expired authorization code'),
+        );
+      }
+
+      if (codeRow.consumedAt) {
+        // the code was already redeemed: assume theft and drop the grant
+        await this.revokeGrantForCode(codeRow, workspace.id);
+        throw new BadRequestException(
+          oauthErrorBody('invalid_grant', 'Authorization code already used'),
+        );
       }
 
       if (
         codeRow.redirectUri !== dto.redirect_uri ||
         (creds.clientId && creds.clientId !== codeRow.clientId)
       ) {
-        throw new BadRequestException('Client or redirect_uri mismatch');
+        throw new BadRequestException(
+          oauthErrorBody('invalid_grant', 'Client or redirect_uri mismatch'),
+        );
       }
 
       const client = await this.db
@@ -532,31 +615,27 @@ export class OAuthService {
         .executeTakeFirst();
 
       if (!client) {
-        throw new UnauthorizedException('OAuth client not found');
+        throw new UnauthorizedException(
+          oauthErrorBody('invalid_client', 'OAuth client not found'),
+        );
       }
 
-      if (client.secretHash) {
-        const expected = Buffer.from(client.secretHash, 'hex');
-        const actual = Buffer.from(sha256Hex(creds.clientSecret ?? ''), 'hex');
-        if (
-          expected.length !== actual.length ||
-          !timingSafeEqual(expected, actual)
-        ) {
-          throw new UnauthorizedException('Invalid client credentials');
-        }
-      }
+      await this.authenticateClient(client, creds);
 
-      if (codeRow.codeChallenge) {
-        if (!dto.code_verifier) {
-          throw new BadRequestException('code_verifier is required');
-        }
-        const computed =
-          codeRow.codeChallengeMethod === 'S256'
-            ? sha256Base64Url(dto.code_verifier)
-            : dto.code_verifier;
-        if (computed !== codeRow.codeChallenge) {
-          throw new BadRequestException('Invalid PKCE code_verifier');
-        }
+      if (!codeRow.codeChallenge || codeRow.codeChallengeMethod !== 'S256') {
+        throw new BadRequestException(
+          oauthErrorBody('invalid_grant', 'PKCE is required for this code'),
+        );
+      }
+      if (!dto.code_verifier) {
+        throw new BadRequestException(
+          oauthErrorBody('invalid_request', 'code_verifier is required'),
+        );
+      }
+      if (!safeEqual(sha256Base64Url(dto.code_verifier), codeRow.codeChallenge)) {
+        throw new BadRequestException(
+          oauthErrorBody('invalid_grant', 'Invalid PKCE code_verifier'),
+        );
       }
 
       const grant = await this.db
@@ -568,19 +647,31 @@ export class OAuthService {
         .executeTakeFirst();
 
       if (!grant) {
-        throw new UnauthorizedException('OAuth grant not found or revoked');
+        throw new UnauthorizedException(
+          oauthErrorBody('invalid_grant', 'OAuth grant not found or revoked'),
+        );
       }
 
-      await this.db
+      // consume atomically: a parallel redemption must not mint a second pair
+      const consumed = await this.db
         .updateTable('oauthAuthorizationCodes')
         .set({ consumedAt: new Date() })
         .where('id', '=', codeRow.id)
-        .execute();
+        .where('consumedAt', 'is', null)
+        .returning('id')
+        .executeTakeFirst();
+
+      if (!consumed) {
+        await this.revokeGrantForCode(codeRow, workspace.id);
+        throw new BadRequestException(
+          oauthErrorBody('invalid_grant', 'Authorization code already used'),
+        );
+      }
 
       // older rows may hold the scopes as a JSON string; fall back to the grant
-      const scopes = toStringArray(
+      const scopes = asStringArray(
         codeRow.scopes,
-        toStringArray(grant.scopes, ['read']),
+        asStringArray(grant.scopes, ['read']),
       );
 
       return this.issueTokenPair({
@@ -594,7 +685,9 @@ export class OAuthService {
 
     if (dto.grant_type === 'refresh_token') {
       if (!dto.refresh_token) {
-        throw new BadRequestException('refresh_token is required');
+        throw new BadRequestException(
+          oauthErrorBody('invalid_request', 'refresh_token is required'),
+        );
       }
 
       const tokenRow = await this.db
@@ -608,6 +701,7 @@ export class OAuthService {
           'oauthTokens.revokedAt as tokenRevokedAt',
           'oauthTokens.rotatedAt',
           'oauthGrants.userId',
+          'oauthGrants.clientId as grantClientId',
           'oauthGrants.scopes as grantScopes',
           'oauthGrants.revokedAt as grantRevokedAt',
         ])
@@ -616,16 +710,38 @@ export class OAuthService {
         .executeTakeFirst();
 
       if (!tokenRow) {
-        throw new UnauthorizedException('Invalid refresh token');
+        throw new UnauthorizedException(
+          oauthErrorBody('invalid_grant', 'Invalid refresh token'),
+        );
       }
+
+      // a confidential client must authenticate on refresh too
+      const refreshClient = await this.db
+        .selectFrom('oauthClients')
+        .select(['id', 'secretHash', 'deletedAt'])
+        .where('id', '=', tokenRow.grantClientId)
+        .where('deletedAt', 'is', null)
+        .executeTakeFirst();
+
+      if (!refreshClient) {
+        throw new UnauthorizedException(
+          oauthErrorBody('invalid_client', 'OAuth client not found'),
+        );
+      }
+
+      await this.authenticateClient(refreshClient, creds);
 
       if (tokenRow.rotatedAt || tokenRow.tokenRevokedAt || tokenRow.grantRevokedAt) {
         await this.revokeGrantById(tokenRow.grantId, workspace.id);
-        throw new UnauthorizedException('Refresh token already used or revoked');
+        throw new UnauthorizedException(
+          oauthErrorBody('invalid_grant', 'Refresh token already used or revoked'),
+        );
       }
 
       if (new Date(tokenRow.refreshExpiresAt) <= new Date()) {
-        throw new UnauthorizedException('Refresh token expired');
+        throw new UnauthorizedException(
+          oauthErrorBody('invalid_grant', 'Refresh token expired'),
+        );
       }
 
       await this.db
@@ -634,9 +750,9 @@ export class OAuthService {
         .where('id', '=', tokenRow.tokenId)
         .execute();
 
-      const scopes = toStringArray(
+      const scopes = asStringArray(
         tokenRow.scopes,
-        toStringArray(tokenRow.grantScopes, ['read']),
+        asStringArray(tokenRow.grantScopes, ['read']),
       );
 
       return this.issueTokenPair({
@@ -648,7 +764,12 @@ export class OAuthService {
       });
     }
 
-    throw new BadRequestException('Unsupported grant_type');
+    throw new BadRequestException(
+      oauthErrorBody(
+        'unsupported_grant_type',
+        `Unsupported grant_type: ${dto.grant_type}`,
+      ),
+    );
   }
 
   async revokeToken(token: string, workspace: Workspace): Promise<void> {
@@ -707,11 +828,32 @@ export class OAuthService {
     return rows.map((row) => ({
       id: row.id,
       clientName: row.clientName,
-      redirectUris: toStringArray(row.redirectUris),
-      scopes: toStringArray(row.scopes),
+      redirectUris: asStringArray(row.redirectUris),
+      scopes: asStringArray(row.scopes),
       createdAt: row.createdAt,
       lastUsedAt: row.lastUsedAt,
     }));
+  }
+
+  /**
+   * A replayed authorization code means the code (and possibly the tokens it
+   * produced) leaked, so the whole grant is revoked per RFC 6749 4.1.2.
+   */
+  private async revokeGrantForCode(
+    codeRow: { userId: string; clientId: string },
+    workspaceId: string,
+  ): Promise<void> {
+    const grant = await this.db
+      .selectFrom('oauthGrants')
+      .select('id')
+      .where('userId', '=', codeRow.userId)
+      .where('clientId', '=', codeRow.clientId)
+      .where('workspaceId', '=', workspaceId)
+      .executeTakeFirst();
+
+    if (grant) {
+      await this.revokeGrantById(grant.id, workspaceId);
+    }
   }
 
   private async revokeGrantById(grantId: string, workspaceId: string) {
