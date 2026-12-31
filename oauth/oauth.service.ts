@@ -24,6 +24,7 @@ import {
 } from '../../integrations/audit/audit.service';
 import { DomainService } from '../../integrations/environment/domain.service';
 import { LicenseCheckService } from '../../integrations/environment/license-check.service';
+import { toJsonb } from '../base/base.types';
 import {
   ApproveAuthorizationDto,
   AuthorizeInfoDto,
@@ -48,15 +49,50 @@ function isValidRedirectUri(raw: string): boolean {
   try {
     const u = new URL(raw);
     if (u.protocol === 'https:') return true;
-    if (
-      u.protocol === 'http:' &&
-      (u.hostname === 'localhost' ||
-        u.hostname === '127.0.0.1' ||
-        u.hostname === '[::1]')
-    ) {
+    if (u.protocol === 'http:' && isLoopbackHost(u.hostname)) {
       return true;
     }
     return false;
+  } catch {
+    return false;
+  }
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+/**
+ * jsonb arrays come back as arrays, but rows written before the jsonb encoding
+ * fix can hold a JSON string. Accept both so old rows keep working.
+ */
+function toStringArray(value: unknown, fallback: string[] = []): string[] {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      // not JSON, fall through
+    }
+  }
+  return fallback;
+}
+
+/**
+ * RFC 8252 section 7.3: a loopback redirect matches on host and path only, so a
+ * native client may authorize from any port (and either loopback spelling).
+ */
+function redirectUriMatches(registered: string, requested: string): boolean {
+  if (registered === requested) return true;
+  try {
+    const a = new URL(registered);
+    const b = new URL(requested);
+    if (a.protocol !== b.protocol) return false;
+    if (!isLoopbackHost(a.hostname) || !isLoopbackHost(b.hostname)) return false;
+    const path = (u: URL) => u.pathname.replace(/\/+$/, '');
+    return path(a) === path(b) && a.search === b.search;
   } catch {
     return false;
   }
@@ -143,11 +179,11 @@ export class OAuthService {
       .insertInto('oauthClients')
       .values({
         name: dto.client_name?.trim() || 'OAuth Application',
-        redirectUris: JSON.stringify(dto.redirect_uris),
+        redirectUris: toJsonb(dto.redirect_uris),
         clientUri: dto.client_uri ?? null,
         logoUri: dto.logo_uri ?? null,
-        grantTypes: JSON.stringify(grantTypes),
-        scopes: JSON.stringify(scopes),
+        grantTypes: toJsonb(grantTypes),
+        scopes: toJsonb(scopes),
         tokenEndpointAuthMethod: authMethod,
         secretHash: clientSecret ? sha256Hex(clientSecret) : null,
         isDynamic: true,
@@ -214,14 +250,19 @@ export class OAuthService {
       throw new NotFoundException('OAuth client not found');
     }
 
-    const uris = Array.isArray(client.redirectUris)
-      ? (client.redirectUris as string[])
-      : [];
-    if (!uris.includes(redirectUri)) {
+    const uris = toStringArray(client.redirectUris);
+    if (!uris.some((uri) => redirectUriMatches(uri, redirectUri))) {
       throw new BadRequestException('redirect_uri mismatch');
     }
 
     return client;
+  }
+
+  private readClientScopes(client: {
+    scopes?: unknown;
+  }): string[] | undefined {
+    const scopes = toStringArray(client.scopes ?? []);
+    return scopes.length > 0 ? scopes : undefined;
   }
 
   async getAuthorizeInfo(dto: AuthorizeInfoDto, workspace: Workspace) {
@@ -237,7 +278,7 @@ export class OAuthService {
     );
     const scopes = this.normalizeScopes(
       dto.scope,
-      Array.isArray(client.scopes) ? (client.scopes as string[]) : undefined,
+      this.readClientScopes(client),
     );
 
     return {
@@ -270,7 +311,7 @@ export class OAuthService {
 
     const allowedScopes = this.normalizeScopes(
       dto.scope,
-      Array.isArray(client.scopes) ? (client.scopes as string[]) : undefined,
+      this.readClientScopes(client),
     );
     const finalScopes =
       dto.approvedScopes && dto.approvedScopes.length > 0
@@ -292,7 +333,7 @@ export class OAuthService {
           clientId: client.id,
           userId: user.id,
           workspaceId: workspace.id,
-          scopes: JSON.stringify(finalScopes),
+          scopes: toJsonb(finalScopes),
           redirectUri: dto.redirect_uri,
           codeChallenge: dto.code_challenge ?? null,
           codeChallengeMethod: dto.code_challenge_method ?? null,
@@ -311,7 +352,7 @@ export class OAuthService {
         await trx
           .updateTable('oauthGrants')
           .set({
-            scopes: JSON.stringify(finalScopes),
+            scopes: toJsonb(finalScopes),
             revokedAt: null,
             updatedAt: new Date(),
           })
@@ -324,7 +365,7 @@ export class OAuthService {
             userId: user.id,
             clientId: client.id,
             workspaceId: workspace.id,
-            scopes: JSON.stringify(finalScopes),
+            scopes: toJsonb(finalScopes),
           })
           .execute();
       }
@@ -415,8 +456,14 @@ export class OAuthService {
       type: JwtType.OAUTH_ACCESS,
     };
 
-    const accessToken = this.jwtService.sign(payload, {
+    // the EE JwtModule sets a default `issuer`, and jsonwebtoken rejects a
+    // payload that carries both `iss` and `options.issuer`. Pass the workspace
+    // URL as the issuer (it matches the discovery document) and sign without
+    // the duplicate claim.
+    const { iss: issuer, ...claims } = payload;
+    const accessToken = this.jwtService.sign(claims, {
       expiresIn: `${ACCESS_TOKEN_TTL_SECONDS}s`,
+      issuer,
     });
 
     await this.db
@@ -426,7 +473,7 @@ export class OAuthService {
         workspaceId: opts.workspace.id,
         accessTokenJti: jti,
         refreshTokenHash: sha256Hex(rawRefresh),
-        scopes: JSON.stringify(opts.scopes),
+        scopes: toJsonb(opts.scopes),
         accessExpiresAt,
         refreshExpiresAt,
       })
@@ -530,9 +577,11 @@ export class OAuthService {
         .where('id', '=', codeRow.id)
         .execute();
 
-      const scopes = Array.isArray(codeRow.scopes)
-        ? (codeRow.scopes as string[])
-        : ['read'];
+      // older rows may hold the scopes as a JSON string; fall back to the grant
+      const scopes = toStringArray(
+        codeRow.scopes,
+        toStringArray(grant.scopes, ['read']),
+      );
 
       return this.issueTokenPair({
         userId: codeRow.userId,
@@ -559,6 +608,7 @@ export class OAuthService {
           'oauthTokens.revokedAt as tokenRevokedAt',
           'oauthTokens.rotatedAt',
           'oauthGrants.userId',
+          'oauthGrants.scopes as grantScopes',
           'oauthGrants.revokedAt as grantRevokedAt',
         ])
         .where('oauthTokens.refreshTokenHash', '=', sha256Hex(dto.refresh_token))
@@ -584,9 +634,10 @@ export class OAuthService {
         .where('id', '=', tokenRow.tokenId)
         .execute();
 
-      const scopes = Array.isArray(tokenRow.scopes)
-        ? (tokenRow.scopes as string[])
-        : ['read'];
+      const scopes = toStringArray(
+        tokenRow.scopes,
+        toStringArray(tokenRow.grantScopes, ['read']),
+      );
 
       return this.issueTokenPair({
         userId: tokenRow.userId,
@@ -656,8 +707,8 @@ export class OAuthService {
     return rows.map((row) => ({
       id: row.id,
       clientName: row.clientName,
-      redirectUris: Array.isArray(row.redirectUris) ? row.redirectUris : [],
-      scopes: Array.isArray(row.scopes) ? row.scopes : [],
+      redirectUris: toStringArray(row.redirectUris),
+      scopes: toStringArray(row.scopes),
       createdAt: row.createdAt,
       lastUsedAt: row.lastUsedAt,
     }));
