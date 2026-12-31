@@ -758,14 +758,20 @@ export class AiChatService {
           if (ability.cannot(SpaceCaslAction.Create, SpaceCaslSubject.Page)) {
             throw new ForbiddenException();
           }
-          const created = await this.pageService.create(user.id, workspace.id, {
-            spaceId,
-            title,
-            parentPageId,
-            ...(content
-              ? { content, format: 'markdown' }
-              : {}),
-          } as any);
+          const created = await this.pageService.create(
+            user.id,
+            workspace.id,
+            {
+              spaceId,
+              title,
+              parentPageId,
+              ...(content
+                ? { content, format: 'markdown' }
+                : {}),
+            } as any,
+            // page history shows these versions as written by Docmost AI
+            { editSource: { source: 'docmost_ai' } },
+          );
           return {
             id: created.id,
             slugId: created.slugId,
@@ -803,6 +809,7 @@ export class AiChatService {
                 : {}),
             } as any,
             user,
+            { source: 'docmost_ai' },
           );
           return {
             id: updated.id,

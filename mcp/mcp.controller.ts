@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -18,6 +19,11 @@ import { AuthWorkspace } from '../../common/decorators/auth-workspace.decorator'
 import { OAuthScope } from '../../common/decorators/oauth-scope.decorator';
 import { SkipTransform } from '../../common/decorators/skip-transform.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import WorkspaceAbilityFactory from '../../core/casl/abilities/workspace-ability.factory';
+import {
+  WorkspaceCaslAction,
+  WorkspaceCaslSubject,
+} from '../../core/casl/interfaces/workspace-ability.type';
 import { McpAuthExceptionFilter } from './mcp-auth.filter';
 import { McpService } from './mcp.service';
 
@@ -25,7 +31,31 @@ import { McpService } from './mcp.service';
 @UseGuards(JwtAuthGuard)
 @Controller('mcp')
 export class McpController {
-  constructor(private readonly mcpService: McpService) {}
+  constructor(
+    private readonly mcpService: McpService,
+    private readonly workspaceAbility: WorkspaceAbilityFactory,
+  ) {}
+
+  /**
+   * Workspace tool catalog for the settings page. Only admins who may change
+   * workspace settings can read it; unlike the JSON-RPC endpoint below this
+   * answer is wrapped by the global response interceptor.
+   */
+  @HttpCode(HttpStatus.OK)
+  @Post('tools')
+  async listTools(
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+  ) {
+    const ability = this.workspaceAbility.createForUser(user, workspace);
+    if (
+      ability.cannot(WorkspaceCaslAction.Manage, WorkspaceCaslSubject.Settings)
+    ) {
+      throw new ForbiddenException();
+    }
+
+    return this.mcpService.listToolCatalog();
+  }
 
   @ApiKeyScope('read')
   @OAuthScope('read')
@@ -40,6 +70,8 @@ export class McpController {
     @AuthWorkspace() workspace: Workspace,
   ) {
     this.mcpService.assertMcpAccess(workspace, req.user);
+    // The client identity shows up in page history attribution.
+    const userAgent = req.headers?.['user-agent'];
 
     // JSON-RPC notifications (no id) expect 202 Accepted with empty body per MCP Streamable HTTP spec.
     if (body && typeof body === 'object' && !Array.isArray(body) && body.id === undefined) {
@@ -50,12 +82,20 @@ export class McpController {
 
     if (Array.isArray(body)) {
       const results = await Promise.all(
-        body.map((msg) => this.mcpService.handleRpc(msg, req.user, user, workspace)),
+        body.map((msg) =>
+          this.mcpService.handleRpc(msg, req.user, user, workspace, userAgent),
+        ),
       );
       return results.filter(Boolean);
     }
 
-    return this.mcpService.handleRpc(body, req.user, user, workspace);
+    return this.mcpService.handleRpc(
+      body,
+      req.user,
+      user,
+      workspace,
+      userAgent,
+    );
   }
 
   @ApiKeyScope('read')

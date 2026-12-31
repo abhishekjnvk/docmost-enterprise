@@ -48,6 +48,12 @@ import { LocalBasesEntitlementInterceptor } from './interceptors/local-bases-ent
       useClass: LocalBasesEntitlementInterceptor,
     },
   ],
-  exports: [BaseService, BaseWsService],
+  exports: [
+    BaseService,
+    BaseWsService,
+    BaseRowService,
+    BasePropertyService,
+    BaseViewService,
+  ],
 })
 export class BaseModule {}
